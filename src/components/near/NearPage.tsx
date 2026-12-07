@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import { needsChromeMessage, problemFor, problemMessage } from '../../flash/copy.ts'
+import { problemFor, problemMessage } from '../../flash/copy.ts'
 import type { FlashSource } from '../../flash/deviceAsset.ts'
 import { NEAR_TYPE } from '../../flash/mediaImage.ts'
 import { busy as flashBusy, useFlash } from '../../flash/useFlash.ts'
@@ -12,6 +12,9 @@ import FlashPanel from '../FlashPanel.tsx'
 import Footer from '../Footer.tsx'
 import Header from '../Header.tsx'
 import SerialPanel from '../SerialPanel.tsx'
+import UpdatePanel, { FallbackMethod, RadioSteps } from '../update/UpdatePanel.tsx'
+import ScreenWifiConnect from '../ScreenWifiConnect.tsx'
+import { useScreenWifi } from '../../flash/screenWifi.ts'
 import '../board-screen.css'
 import './near-page.css'
 import BrightnessPanel from '../BrightnessPanel.tsx'
@@ -100,7 +103,7 @@ const swatch = (index: number) => {
 function messageFor(error: unknown): string {
   const { problem, detail } = problemFor(error)
   if (problem === 'hub-old') {
-    return 'The board plugged in has firmware from before proximity. Send anything to it over USB once to update it, then connect again.'
+    return 'Your board has firmware from before proximity. Update it first (“Update your boards” on this page, over Wi-Fi or with its USB cable), then connect again.'
   }
   return problemMessage(problem, detail)
 }
@@ -109,7 +112,8 @@ type Status = { kind: 'idle' } | { kind: 'working'; text: string } | { kind: 'er
 
 /**
  * The Proximity page: pair boards once, held together, then see how near each one is, live from the
- * board plugged in, and put the proximity screen on any of them (firmware/main/near.h).
+ * board you're connected to (over its own Wi-Fi, or USB), and put the proximity screen on any of them
+ * (firmware/main/near.h).
  */
 export default function NearPage() {
   const [brightness, setBrightness] = useBrightness('proximity')
@@ -124,7 +128,8 @@ export default function NearPage() {
     }),
     identity: () => ({ item: 'near', version: '1' }),
   })
-  const connected = flash.monitoring
+  const wifiScreen = useScreenWifi().screen
+  const connected = flash.monitoring || wifiScreen !== null
   // The effects below reach the USB link through this, so they don't restart on every render.
   const flashRef = useRef(flash)
   useEffect(() => {
@@ -199,11 +204,11 @@ export default function NearPage() {
   }
 
   async function connect() {
-    if (!flash.usbAvailable) {
-      setStatus({ kind: 'error', text: needsChromeMessage() })
+    if (!flash.usbAvailable && !wifiScreen) {
+      setStatus({ kind: 'error', text: 'Join your board’s Wi-Fi and tap Connect first.' })
       return
     }
-    setStatus({ kind: 'working', text: 'Asking the board plugged in which boards it’s paired with…' })
+    setStatus({ kind: 'working', text: 'Asking your board which boards it’s paired with…' })
     try {
       const port = await flash.connectPort()
       if (!port) {
@@ -274,7 +279,7 @@ export default function NearPage() {
               />
             </div>
             <p className="helper near-preview__caption">
-              {list ? 'What the board plugged in shows, live.' : 'An example: connect a board to see its own.'}
+              {list ? 'What your board shows, live.' : 'An example: connect a board to see its own.'}
             </p>
           </div>
 
@@ -297,6 +302,7 @@ export default function NearPage() {
             onDismiss={flash.dismiss}
             onSubmitWifi={(ssid, password) => void flash.submitWifi(ssid, password)}
             onSkipWifi={flash.skipWifi}
+            ownWifi={flash.ownWifi}
           />
           <p className="helper near-page__send-note">
             Sending puts the proximity screen on a board: its paired boards on a radar, and how far each one is. Pairing works whatever a
@@ -324,15 +330,26 @@ export default function NearPage() {
 
         <div className="controls near-page__controls">
           <section className="panel near-panel" aria-labelledby="near-board-heading">
-            <h2 id="near-board-heading">The board plugged in</h2>
+            <h2 id="near-board-heading">Your board</h2>
             {list ? (
               <OwnName name={list.me.name} disabled={!ready} onSave={(name) => void rename(name)} />
             ) : (
               <>
-                <p className="helper">Plug in one of your boards and connect to pair it, name it, and see how near the others are.</p>
-                <button type="button" className="button button-primary" onClick={() => void connect()} disabled={status.kind === 'working'}>
-                  Connect to it
-                </button>
+                <p className="helper">Connect to one of your boards to pair it, name it, and see how near the others are.</p>
+                <ScreenWifiConnect disabled={status.kind === 'working'} />
+                {wifiScreen ? (
+                  <button type="button" className="button button-primary" onClick={() => void connect()} disabled={status.kind === 'working'}>
+                    Show its paired boards
+                  </button>
+                ) : flash.usbAvailable ? (
+                  <p className="helper">
+                    Or plug it in to this computer with a USB cable, and{' '}
+                    <button type="button" className="link-button" onClick={() => void connect()} disabled={status.kind === 'working'}>
+                      connect over USB
+                    </button>
+                    .
+                  </p>
+                ) : null}
               </>
             )}
             <StatusLine status={status} onRetry={connected ? () => setAsking((n) => n + 1) : null} onDismiss={() => setStatus({ kind: 'idle' })} />
@@ -341,8 +358,8 @@ export default function NearPage() {
           <section className="panel near-panel" aria-labelledby="near-pair-heading">
             <h2 id="near-pair-heading">Pair a board</h2>
             <ol className="near-steps">
-              <li>Put the Kybernetics firmware on the other board once over USB, like any screen, and power it.</li>
-              <li>Click “Look for a board”, then hold it right next to the board plugged in, a few centimetres apart.</li>
+              <li>Switch the other board on. New boards come with the Kybernetics firmware already on them.</li>
+              <li>Click “Look for a board”, then hold it right next to your board, a few centimetres apart.</li>
               <li>It flashes blue when they’re paired. Pair as many as you like, up to {NEAR_MAX}.</li>
             </ol>
             {pairing ? (
@@ -358,7 +375,7 @@ export default function NearPage() {
                 Look for a board
               </button>
             )}
-            {!connected ? <p className="helper">Connect to the board plugged in first.</p> : null}
+            {!connected ? <p className="helper">Connect to your board first.</p> : null}
           </section>
 
           <section className="panel near-panel" aria-labelledby="near-list-heading">
@@ -417,6 +434,23 @@ export default function NearPage() {
               doesn’t read further away than it is). Calibrating a pair at 1 m is optional and makes them closer still.
             </p>
           </section>
+
+          <UpdatePanel
+            flash={flash}
+            title="Update your boards"
+            intro={
+              <p className="helper">
+                Paired boards should all have the newest version. Update each one over Wi-Fi (no cable), or with its USB cable. Pairings
+                and what they show stay.
+              </p>
+            }
+          />
+        </div>
+
+        <div className="near-page__fallback">
+          <FallbackMethod>
+            <RadioSteps />
+          </FallbackMethod>
         </div>
       </main>
       <Footer />

@@ -9,9 +9,14 @@ each part's size and SHA-256 and the board it was built for. The website checks
 every download against the manifest, that the board matches the one picked,
 and that the media partition is where it writes pictures. Run it through
 tools/build_web.sh.
+
+The player is signed with the update key (tools/make_update_key.sh), read from
+$KYBERNETICS_UPDATE_KEY or ~/.kybernetics/update_key.pem: its signature goes in
+the manifest, and screens take it over Wi-Fi only with that (wifi_update.h).
 """
 
 import csv
+import os
 import hashlib
 import json
 import re
@@ -39,6 +44,38 @@ def firmware_version() -> str:
     return match.group(1)
 
 
+def update_key():
+    path = Path(os.environ.get("KYBERNETICS_UPDATE_KEY", Path.home() / ".kybernetics" / "update_key.pem"))
+    if not path.exists():
+        sys.exit(f"No update key at {path}: make one with tools/make_update_key.sh (or set KYBERNETICS_UPDATE_KEY)")
+    from cryptography.hazmat.primitives import serialization
+
+    key = serialization.load_pem_private_key(path.read_bytes(), None)
+    public = key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    built_in = bytes(int(b, 16) for b in re.findall(r"0x([0-9a-f]{2})", (HERE / "main" / "update_key.h").read_text()))
+    if public != built_in:
+        sys.exit(f"The key at {path} isn't the one in main/update_key.h: run tools/make_update_key.sh, then build again")
+    return key
+
+
+def sign(key, data: bytes) -> str:
+    """ECDSA P-256 over SHA-256, as r then s (32 bytes each), in hex."""
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec, utils
+
+    r, s = utils.decode_dss_signature(key.sign(data, ec.ECDSA(hashes.SHA256())))
+    return (r.to_bytes(32, "big") + s.to_bytes(32, "big")).hex()
+
+
+def app_offset(partitions_csv: Path) -> int:
+    rows = (line for line in partitions_csv.read_text().splitlines() if line.strip() and not line.startswith("#"))
+    for row in csv.reader(rows):
+        cells = [cell.strip() for cell in row]
+        if cells[0] == "ota_0":
+            return int(cells[3], 0)
+    sys.exit(f"No ota_0 partition in {partitions_csv}")
+
+
 # esptool's chip name -> the name ESP Web Tools and esptool-js use.
 CHIP_FAMILIES = {"esp32": "ESP32", "esp32c3": "ESP32-C3"}
 
@@ -59,6 +96,9 @@ def main():
     table = re.search(r'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="([^"]+)"', sdkconfig)
     partitions = HERE / (table.group(1) if table else "partitions.media.csv")
 
+    key = update_key()
+    player_at = app_offset(partitions)
+
     out.mkdir(parents=True, exist_ok=True)
     for old in out.glob("*.bin"):
         old.unlink()
@@ -68,12 +108,17 @@ def main():
         target = Path(name).name
         shutil.copyfile(source, out / target)
         data = source.read_bytes()
-        parts.append({
+        part = {
             "path": target,
             "offset": int(offset, 16),
             "size": len(data),
             "sha256": hashlib.sha256(data).hexdigest(),
-        })
+        }
+        if part["offset"] == player_at:
+            part["signature"] = sign(key, data)
+        parts.append(part)
+    if not any("signature" in part for part in parts):
+        sys.exit(f"No player at 0x{player_at:x} to sign")
 
     manifest = {
         "name": "ESPER player",

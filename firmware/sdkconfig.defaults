@@ -17,10 +17,13 @@ CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 # A new player version that doesn't start properly goes back to the one before.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
-# Wi-Fi is off for now: pictures go over USB only, and the screen never opens a
-# hotspot. To turn it back on, set this to y and VITE_WIFI=true on the website
-# (src/features.ts).
+# The old home-network build (web.c, network.c): off. It turns the radio link
+# and the screen's own Wi-Fi off.
 CONFIG_ESPER_WIFI=n
+
+# The screen's own Wi-Fi, always on: a phone sends pictures, commands and
+# signed firmware through it, with no cable (main/wifi_update.h).
+CONFIG_ESPER_WIFI_UPDATE=y
 
 # Several screens run from one, by radio between boards (ESP-NOW, no router).
 CONFIG_ESPER_LINK=y
@@ -35,3 +38,28 @@ CONFIG_BT_ENABLED=n
 
 # The same source always builds the same binary, so the website's copy can be checked.
 CONFIG_APP_REPRODUCIBLE_BUILD=y
+
+# Room for Wi-Fi updates in the 896 KB player slot, which can't grow: boards
+# updated without a cable keep the flash map they have. None of these are
+# used here.
+# A failed check still stops the board, without the file and line in words.
+CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y
+CONFIG_LWIP_ESP_LWIP_ASSERT=n
+CONFIG_LWIP_IP4_FRAG=n
+# Hotspots: WPA2, as every phone's hotspot offers (WPA2/WPA3 ones included).
+# WPA3-only ones aren't joined.
+CONFIG_ESP_WIFI_ENABLE_WPA3_SAE=n
+CONFIG_ESP_WIFI_ENABLE_WPA3_OWE_STA=n
+CONFIG_ESP_WIFI_ENABLE_WPA3_OWE_SOFTAP=n
+CONFIG_ESP_WIFI_GMAC_SUPPORT=n
+# No TLS or certificates: the radio link signs with X25519 and SHA-256,
+# Wi-Fi uses AES, SHA and P-256 at most, and updates are checked with ECDSA
+# P-256. (RSA stays: ESP-IDF 6.1 doesn't build without it.)
+CONFIG_MBEDTLS_GCM_C=n
+CONFIG_MBEDTLS_ECDSA_C=y
+CONFIG_MBEDTLS_ECP_DP_SECP384R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP521R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_SECP256K1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_BP256R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_BP384R1_ENABLED=n
+CONFIG_MBEDTLS_ECP_DP_BP512R1_ENABLED=n

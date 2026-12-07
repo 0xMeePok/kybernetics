@@ -1,7 +1,8 @@
 import type { BoardId } from '../boards.ts'
 import { flashLayout, partition } from '../flashLayout.ts'
 
-export type FirmwarePart = { path: string; offset: number; size: number; sha256: string }
+/** `signature`: the player's, for updates over Wi-Fi (firmware/tools/web_firmware.py). */
+export type FirmwarePart = { path: string; offset: number; size: number; sha256: string; signature?: string }
 
 /**
  * public/firmware/esper-1.9/<board>/manifest.json, written by firmware/tools/build_web.sh. The

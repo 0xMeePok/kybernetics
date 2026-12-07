@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- No icon, so the browser doesn't ask for /favicon.ico. -->
+<link rel="icon" href="data:,">
+<title>ESPER screen</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0; display: grid; place-items: center;
+         min-height: 100vh; background: #f6f5f1; color: #111; }
+  main { max-width: 22rem; padding: 1.5rem; text-align: center; }
+  progress { width: 100%; height: 0.75rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1 style="font-size:1.25rem">Your screen is connected</h1>
+  <p id="status">Go back to the Kybernetics page. Leave this tab open while you use your screen.</p>
+  <progress id="bar" max="1" value="0" hidden></progress>
+</main>
+<script>
+// Served by the screen (wifi_update.c). The website opens this page in a new
+// window or tab and asks it, with postMessage, to call the screen's own
+// addresses for it: the website can't call a plain-http address itself.
+// Keep in step with src/flash/screenWifi.ts, and allowed() with
+// wu_allowed_origin() in wifi_update_core.c.
+(function () {
+  var status = document.getElementById('status');
+  var bar = document.getElementById('bar');
+  var PATHS = { '/info': 1, '/log': 1, '/serial': 1, '/media': 1, '/update': 1, '/network': 1 };
+
+  function allowed(origin) {
+    return origin === 'https://kybernetics.vercel.app' ||
+      /^https:\/\/kybernetics-[a-z0-9-]+\.vercel\.app$/.test(origin) ||
+      /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+  }
+
+  var opener = window.opener;
+  if (!opener) {
+    status.textContent = 'Open your screen from the Kybernetics website.';
+    return;
+  }
+
+  function tell(origin, message) {
+    message.source = 'esper';
+    opener.postMessage(message, origin);
+  }
+
+  // One call to the screen for the website: {id, method, path, body, contentType}.
+  function call(origin, ask) {
+    var path = String(ask.path || '');
+    if (!PATHS[path.split('?')[0]]) {
+      tell(origin, { type: 'reply', id: ask.id, status: 0, text: 'not allowed' });
+      return;
+    }
+    var big = ask.body && ask.body.byteLength > 4096;
+    if (big) {
+      bar.hidden = false;
+      bar.value = 0;
+      status.textContent = 'Sending to your screen…';
+    }
+    var xhr = new XMLHttpRequest();
+    xhr.open(ask.method === 'POST' ? 'POST' : 'GET', path);
+    if (ask.contentType) xhr.setRequestHeader('Content-Type', ask.contentType);
+    xhr.upload.onprogress = function (e) {
+      if (big && e.lengthComputable) {
+        bar.value = e.loaded / e.total;
+        tell(origin, { type: 'progress', id: ask.id, sent: e.loaded, total: e.total });
+      }
+    };
+    xhr.onload = function () {
+      if (big) {
+        bar.hidden = true;
+        status.textContent = xhr.status < 300 ? 'Sent. Go back to the Kybernetics page.' : 'Your screen didn’t take it.';
+      }
+      tell(origin, {
+        type: 'reply', id: ask.id, status: xhr.status, text: xhr.responseText,
+        logStart: xhr.getResponseHeader('X-Log-Start'), logNext: xhr.getResponseHeader('X-Log-Next')
+      });
+    };
+    xhr.onerror = xhr.ontimeout = function () {
+      if (big) {
+        bar.hidden = true;
+        status.textContent = 'It didn’t reach your screen. Are you still on its Wi-Fi?';
+      }
+      tell(origin, { type: 'reply', id: ask.id, status: 0, text: '' });
+    };
+    xhr.send(ask.body || null);
+  }
+
+  window.addEventListener('message', function (event) {
+    var data = event.data;
+    if (!allowed(event.origin) || !data || data.source !== 'esper-site') return;
+    if (data.type === 'call') call(event.origin, data);
+    else if (data.type === 'done') window.close();
+  });
+
+  // Say hello to whichever page opened this; it checks the details before using it.
+  var xhr = new XMLHttpRequest();
+  xhr.open('GET', '/info');
+  xhr.onload = function () {
+    var info;
+    try { info = JSON.parse(xhr.responseText); } catch (e) { info = {}; }
+    info.type = 'ready';
+    info.source = 'esper';
+    opener.postMessage(info, '*');
+  };
+  xhr.send();
+})();
+</script>
+</body>
+</html>

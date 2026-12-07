@@ -1,0 +1,135 @@
+// Runs the screen's Wi-Fi core (wifi_update_core.c) on a computer for the
+// website's tests. Reads one ask per line from stdin and answers each on one
+// line (a card answers with one line per line of the card, then "end"):
+//
+//   join W|NAME|PASSWORD  -> "Y SCALE COLOUR TEXT" for each line of a new
+//                            screen's card, then "end" (COLOUR in hex)
+//   origin ORIGIN         -> 1 if the site may call the screen, else 0
+//   form FORM|KEY         -> the decoded value, or "-" if it isn't there
+//   password HEX          -> the password made from these random bytes (hex)
+//   network NAME|PASSWORD -> 1 if Wi-Fi allows them, else 0
+//   older A|B             -> 1 if version A is older than B, else 0
+//   hex HEX|N             -> the N bytes read back as hex, or "-"
+//   fit TEXT|MOST|WIDTH   -> the scale it's drawn at
+//   render TEXT|SCALE|W   -> "LIT LEFT RIGHT": dots drawn, and the first and
+//                            last columns with any
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "wifi_update_core.h"
+
+// Splits `text` at each '|' in place, keeping empty parts. Returns how many.
+static int split(char *text, char **parts, int max)
+{
+    int n = 0;
+    parts[n++] = text;
+    for (char *c = text; *c && n < max; c++) {
+        if (*c == '|') {
+            *c = '\0';
+            parts[n++] = c + 1;
+        }
+    }
+    return n;
+}
+
+static void join(char *rest)
+{
+    char *p[3];
+    if (split(rest, p, 3) != 3) {
+        puts("end");
+        return;
+    }
+    wu_line_t lines[8];
+    int n = wu_join_lines(p[1], p[2], atoi(p[0]), 16, lines, 8);
+    for (int i = 0; i < n; i++) {
+        printf("%d %d %04x %s\n", lines[i].y, lines[i].scale, lines[i].colour, lines[i].text);
+    }
+    puts("end");
+}
+
+static void render(char *rest)
+{
+    char *p[3];
+    if (split(rest, p, 3) != 3) {
+        puts("0 -1 -1");
+        return;
+    }
+    int scale = atoi(p[1]), width = atoi(p[2]);
+    uint16_t *pixels = malloc(sizeof(uint16_t) * width * 7 * scale);
+    wu_text_render(p[0], scale, 0xFFFF, 0x0000, pixels, width);
+    int lit = 0, left = -1, right = -1;
+    for (int y = 0; y < 7 * scale; y++) {
+        for (int x = 0; x < width; x++) {
+            if (pixels[y * width + x]) {
+                lit++;
+                if (left < 0 || x < left) {
+                    left = x;
+                }
+                if (x > right) {
+                    right = x;
+                }
+            }
+        }
+    }
+    free(pixels);
+    printf("%d %d %d\n", lit, left, right);
+}
+
+int main(void)
+{
+    char line[512];
+    while (fgets(line, sizeof(line), stdin)) {
+        line[strcspn(line, "\r\n")] = '\0';
+        char *rest = strchr(line, ' ');
+        rest = rest ? rest + 1 : line + strlen(line);
+        if (strncmp(line, "join ", 5) == 0) {
+            join(rest);
+        } else if (strncmp(line, "origin ", 7) == 0) {
+            printf("%d\n", wu_allowed_origin(rest) ? 1 : 0);
+        } else if (strncmp(line, "form ", 5) == 0) {
+            char *p[2];
+            char value[128];
+            if (split(rest, p, 2) == 2 && wu_form_value(p[0], p[1], value, sizeof(value))) {
+                printf("%s\n", value);
+            } else {
+                puts("-");
+            }
+        } else if (strncmp(line, "password ", 9) == 0) {
+            uint8_t random[WU_PASSWORD_LEN];
+            char out[WU_PASSWORD_LEN + 1];
+            if (wu_hex_bytes(rest, random, sizeof(random))) {
+                wu_password(random, out);
+                printf("%s\n", out);
+            } else {
+                puts("-");
+            }
+        } else if (strncmp(line, "network ", 8) == 0) {
+            char *p[2];
+            int ok = split(rest, p, 2) == 2 && wu_network_ok(p[0], p[1]);
+            printf("%d\n", ok);
+        } else if (strncmp(line, "older ", 6) == 0) {
+            char *p[2];
+            printf("%d\n", split(rest, p, 2) == 2 && wu_version_older(p[0], p[1]) ? 1 : 0);
+        } else if (strncmp(line, "hex ", 4) == 0) {
+            char *p[2];
+            uint8_t bytes[128];
+            int n = split(rest, p, 2) == 2 ? atoi(p[1]) : 0;
+            if (n > 0 && n <= (int)sizeof(bytes) && wu_hex_bytes(p[0], bytes, (size_t)n)) {
+                for (int i = 0; i < n; i++) {
+                    printf("%02x", bytes[i]);
+                }
+                puts("");
+            } else {
+                puts("-");
+            }
+        } else if (strncmp(line, "fit ", 4) == 0) {
+            char *p[3];
+            printf("%d\n", split(rest, p, 3) == 3 ? wu_fit_scale(p[0], atoi(p[1]), atoi(p[2])) : 0);
+        } else if (strncmp(line, "render ", 7) == 0) {
+            render(rest);
+        } else {
+            puts("?");
+        }
+    }
+    return 0;
+}

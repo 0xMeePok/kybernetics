@@ -52,6 +52,39 @@ children are kept in NVS, so they survive a restart and a USB install. The
 "link ..." commands and the hub's answers are in `main/link.h`, the frames in
 `main/link_core.h`.
 
+**The screen's own Wi-Fi** (`CONFIG_ESPER_WIFI_UPDATE`, on; from player
+1.24.0): how a phone reaches the screen, with no cable and no buttons. The
+screen always runs an access point, `ESPER-XXXXXX` (the end of its MAC), WPA2
+with a 12-digit password it makes once and keeps in NVS (namespace `wifiup`),
+on the radio link's channel so the link keeps working. The password is printed
+on the card in the box: `wifi?` over USB answers `wifi: @own NAME PASSWORD`,
+and a new screen shows both on its test card until something is sent to it.
+The phone joins it and the website opens the screen's own page,
+`http://192.168.4.1/` (`main/update.html`), in a new tab, and asks it with
+`postMessage` to make each call: `GET /info`, `GET /log`, `POST /serial`
+(lines and `link data` bytes, read just as USB's are), `POST /media` (a
+picture) and `POST /update`. So pictures, commands, the Boards hub and
+Proximity all work from a phone, exactly as over USB.
+
+**Signed updates:** `POST /update?board=ID&sig=HEX` takes the player only when
+it's signed with the Kybernetics update key (ECDSA P-256 over SHA-256 of the
+whole image, r then s). The public half is built in (`main/update_key.h`); the
+private half never leaves the machine that builds the website's copy (see
+below). The screen also refuses a player for another board, one that isn't
+this project, and one older than the version it runs, then restarts on it
+(rollback still applies). A board updated by radio from its hub refuses an
+older version too.
+
+**One network, for Boards only:** `POST /network` (or `wifi network
+ssid=..&password=..` over USB) saves a Wi-Fi network the screen joins as well,
+whenever it's in range, retrying less often each time, and not while a phone is
+on its own Wi-Fi. Joining moves the screen (and the radio link) to that
+network's channel, so every screen in a group joins the same network, or none.
+A phone on the network then reaches each screen at its address there. A
+password is never sent by radio: a hub refuses to pass on any `wifi` command
+but `wifi?`. `wifi forget` clears it. The serial lines are listed in
+`main/wifi_update.h`.
+
 **Proximity** (with the link): two boards pair once on the website's
 Proximity page, held side by side like adding a board, and agree a key the
 same way. A board can pair with up to 8 others, whatever it shows, and as well
@@ -224,7 +257,7 @@ From `partitions.media.csv`, which `src/flashLayout.ts` on the website follows:
 | partition table | 0x8000 | 3 KB | |
 | nvs | 0x9000 | 20 KB | Wi-Fi details, the shot count, linked and paired boards |
 | otadata | 0xE000 | 8 KB | which player slot to start |
-| ota_0 | 0x10000 | 896 KB | the player (about 780 KB) |
+| ota_0 | 0x10000 | 896 KB | the player (about 830 KB on a DevKit, 850 KB on the C3) |
 | ota_1 | 0xF0000 | 896 KB | room for the next player version |
 | media | 0x1D0000 | 2,240 KB | a 4 KB header, then the JPEG or GIF (up to 2.18 MB) |
 
@@ -233,9 +266,14 @@ while the current one keeps running. With rollback on
 (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`), a new version that crashes before it
 has started goes back to the one before. A USB install always writes slot
 `ota_0` and resets `otadata`. A linked board's hub writes new firmware into its
-spare slot by radio, over frames only that hub can sign. Installing over Wi-Fi
-isn't built yet: it needs signed firmware, so nobody else on the Wi-Fi can
-install their own.
+spare slot by radio, over frames only that hub can sign. An update over Wi-Fi
+also goes into the spare slot, and only when it's signed with the Kybernetics
+update key and isn't older than the version running.
+
+To fit Wi-Fi updates in the 896 KB slot (which can't grow: boards updated
+without a cable keep their partition table), `sdkconfig.defaults` leaves out
+WPA3, TLS ciphers and curves nothing here uses, IP fragments and assertion
+messages.
 
 The media header is described in `main/media_format.h`; the website writes it
 in `src/flash/mediaImage.ts`. The player checks the CRC of the whole picture
@@ -273,6 +311,10 @@ main/
 ├── setup.html       the setup hotspot's page: pick a network, type the password
 ├── improv.c         Improv Serial (plain C, tested on a computer)
 ├── web.c            GET /, /info, /log; POST /media; setup routes; CORS for the website
+├── wifi_update.c    the screen's own Wi-Fi, always on: GET /, /info, /log, POST /serial, /media, /update (signed), /network
+├── wifi_update_core.c a new screen's Wi-Fi card, password, version and signature checks, form reading (plain C, tested on a computer)
+├── update.html      the screen's page: the website asks it to make each call, from a new tab
+├── update_key.h     the public half of the update key (tools/make_update_key.sh)
 ├── logbuf.c         keeps the last 8 KB of log for GET /log (reading it over Wi-Fi)
 ├── receiver.html    the fallback page the website opens to hand over a picture
 └── test_card.c      the colour test card
@@ -335,20 +377,31 @@ python tools/make_media.py koi.gif rain.gif meadow.gif media.bin
 
 ## Update the copy the website installs
 
-After changing the player, rebuild it into the website and commit the result:
+Once, make the update key: the private half goes to
+`~/.kybernetics/update_key.pem` (keep it safe, never share or commit it; lose it
+and screens sold with its public half only update over USB), the public half
+into `main/update_key.h`, which is committed:
+
+```bash
+firmware/tools/make_update_key.sh
+```
+
+After changing the player, rebuild it into the website and commit the result.
+The build signs each player with the key and refuses a key that doesn't match
+`main/update_key.h`:
 
 ```bash
 cd firmware
 tools/build_web.sh
 # or, without ESP-IDF installed:
-docker run --rm -v "$PWD/..":/project -w /project/firmware espressif/idf:v6.1 tools/build_web.sh
+docker run --rm -v "$PWD/..":/project -v ~/.kybernetics:/keys:ro -e KYBERNETICS_UPDATE_KEY=/keys/update_key.pem -w /project/firmware espressif/idf:v6.1 tools/build_web.sh
 ```
 
 That builds once per board (`sdkconfig.board.devkit-38` and
 `sdkconfig.board.devkit-30` on top of `sdkconfig.defaults`) and writes
 `public/firmware/esper-1.9/<board>/`: bootloader, partition table, player and a
 `manifest.json` in the ESP Web Tools format (`builds` → `chipFamily` → `parts`),
-plus the board and each part's size and SHA-256. The website refuses to install
+plus the board, each part's size and SHA-256, and the player's signature. The website refuses to install
 if a download doesn't match, if the manifest is for another board, or if the
 firmware keeps pictures somewhere other than where the site writes them. After
 writing, esptool-js checks each part against the MD5 the chip reads back from
@@ -380,9 +433,10 @@ still only on USB.
 ## Tests
 
 `npm test` at the top of the repo compiles `gif_decoder.c`, `media_format.c`,
-`scene_format.c`, `shots_core.c` and `improv.c` with your computer's C compiler
-(`test/host.c`, `test/scene_host.c`, `test/shots_host.c`, `test/improv_host.c`)
-and runs them on exactly what the website produces.
+`scene_format.c`, `shots_core.c`, `improv.c` and `wifi_update_core.c` with your
+computer's C compiler (`test/host.c`, `test/scene_host.c`, `test/shots_host.c`,
+`test/improv_host.c`, `test/wifi_update_host.c`) and runs them on exactly what
+the website produces.
 
 ## If the picture looks wrong
 
@@ -413,9 +467,14 @@ not run on hardware. These parts are best guesses until it does:
 - **JPEG drawing**, which uses the ROM decoder and can't run on a computer.
 - **Wi-Fi and the receiving page**, which were tested in Chrome against a
   stand-in for the screen running on a computer.
+- **The screen's own Wi-Fi.** It builds, and its card, password, version and
+  signature checks, and the build's signing are tested on a computer, but it
+  hasn't run on a board: the access point next to the radio link, joining a
+  network for Boards, the website's page in a background tab on a phone
+  (iPhones may pause it), and writing the spare slot as it arrives.
 - **The ESP32-C3 Super Mini build.** It builds, but hasn't run on a C3: the
   website's commands over the C3's own USB, restarting it from the website,
   and how fast it draws at 160 MHz on one core (the shot counter draws on one
-  core instead of two) are untested. With Wi-Fi turned on, the C3's player is
-  about 63 KB too big for its 896 KB slot, so Wi-Fi on the C3 would need a new
-  flash layout.
+  core instead of two) are untested. With the old home-network build
+  (`CONFIG_ESPER_WIFI`) turned on, the C3's player is about 63 KB too big for
+  its 896 KB slot.

@@ -1,0 +1,414 @@
+/* Updating a screen: the guided Wi-Fi popup, the update panel, and the fallback dropdown. */
+
+/* The popup: a modal over the page, a sheet on narrow screens. */
+.update-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow: auto;
+  background: rgb(17 17 17 / 60%);
+}
+
+.update-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 560px;
+  margin: auto;
+  padding: 24px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow);
+}
+
+.update-dialog p,
+.update-dialog ol,
+.update-dialog ul,
+.update-dialog dl {
+  margin: 0;
+}
+
+.update-dialog h2 {
+  margin: 0;
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 600;
+}
+
+.update-dialog h2:focus {
+  outline: none;
+}
+
+.update-dialog__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.update-dialog__step {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--color-secondary);
+  text-transform: uppercase;
+}
+
+.update-dialog__head .flash__dismiss {
+  position: static;
+}
+
+.update-dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.update-dialog__foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 16px;
+  border-top: var(--line) solid var(--color-line);
+}
+
+.update-dialog__foot .button,
+.update-dialog__body .button-primary {
+  width: auto;
+}
+
+.update-dialog .button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* The two ways, as big cards to tap. */
+.update-ways {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.update-ways legend {
+  margin-bottom: 8px;
+  padding: 0;
+  font-weight: 600;
+}
+
+.update-way {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+.update-way:has(input:checked) {
+  background: var(--color-selected);
+  color: var(--color-on-selected);
+}
+
+.update-way input {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 3px 0 0;
+  accent-color: var(--color-ink);
+}
+
+.update-way > span {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.update-way:has(input:checked) .helper {
+  color: inherit;
+}
+
+.update-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 500;
+  text-transform: uppercase;
+  vertical-align: 2px;
+}
+
+.update-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-weight: 600;
+}
+
+.update-field input,
+.update-field select {
+  padding: 10px 12px;
+  border: var(--line) solid var(--color-line);
+  border-radius: var(--radius-control);
+  background: var(--color-page);
+  color: var(--color-ink);
+  font: inherit;
+  font-weight: 400;
+}
+
+.update-field .helper {
+  font-weight: 400;
+}
+
+.update-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.update-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-left: 22px;
+}
+
+.update-list .update-task {
+  margin-top: 8px;
+}
+
+.update-tips {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--color-secondary);
+}
+
+.update-dialog h3.update-phone {
+  margin: 4px 0 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.update-ways--small .update-way {
+  padding: 10px 12px;
+}
+
+/* The screen's Wi-Fi name and password, big enough to copy from across a table. */
+.update-creds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 8px;
+}
+
+.update-creds div {
+  padding: 12px;
+  border: var(--line) solid var(--color-line);
+  background: var(--color-page);
+}
+
+.update-creds dt {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--color-secondary);
+}
+
+.update-creds dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 20px;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+}
+
+.update-creds dd.update-creds__hint {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.update-remote,
+.update-task {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.update-ok {
+  padding: 8px 12px;
+  background: var(--color-selected);
+  color: var(--color-on-selected);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.update-ok p {
+  margin: 0;
+}
+
+.update-note {
+  padding: 8px 12px;
+  border: var(--line) dashed var(--color-line);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+/* The Update page: one column, like Boards. */
+.page-main.update-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.update-page > .panel,
+.update-page > .serial,
+.update-page > .update-fallback {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 720px;
+}
+
+/* The panel on a page: Wi-Fi first, USB second. */
+.update-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--color-ink);
+}
+
+.update-panel p {
+  margin: 0;
+}
+
+.update-panel__ways {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.update-panel__way {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: var(--line) solid var(--color-line);
+}
+
+.update-panel__way h3 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.update-panel__way .button {
+  width: 100%;
+}
+
+.update-panel__way .button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.update-panel__way .update-field select {
+  width: 100%;
+}
+
+.update-panel__badge {
+  align-self: flex-start;
+  padding: 0 6px;
+  border: 1px solid currentColor;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 18px;
+  text-transform: uppercase;
+}
+
+/* The fallback dropdown, last on the page. */
+.update-fallback {
+  box-sizing: border-box;
+  width: 100%;
+  border: var(--line) dashed var(--color-line);
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+
+.update-fallback > summary {
+  padding: 16px;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.update-fallback > summary .helper {
+  display: block;
+  font-weight: 400;
+}
+
+.update-fallback__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 16px 16px;
+}
+
+.update-fallback__body p,
+.update-fallback__body ol,
+.update-fallback__body ul {
+  margin: 0;
+}
+
+.update-fallback__body h3 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+@media (max-width: 600px) {
+  .update-backdrop {
+    padding: 0;
+    align-items: stretch;
+  }
+
+  .update-dialog {
+    max-width: none;
+    min-height: 100%;
+    border: 0;
+    box-shadow: none;
+    padding: 16px;
+  }
+
+  .update-dialog__body {
+    flex: 1;
+  }
+
+  .update-dialog__foot {
+    position: sticky;
+    bottom: 0;
+    background: var(--color-surface);
+    padding-bottom: 16px;
+  }
+}
+
+.update-fallback__body > .button {
+  align-self: flex-start;
+}

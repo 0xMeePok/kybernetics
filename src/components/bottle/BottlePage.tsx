@@ -299,6 +299,7 @@ export default function BottlePage() {
             onDismiss={flash.dismiss}
             onSubmitWifi={(ssid, password) => void flash.submitWifi(ssid, password)}
             onSkipWifi={flash.skipWifi}
+            ownWifi={flash.ownWifi}
           />
           <p className="helper bottle-page__send-note">
             Sending puts Spin the Bottle on your screen with {truths.length} {truths.length === 1 ? 'truth' : 'truths'} and {dares.length}{' '}

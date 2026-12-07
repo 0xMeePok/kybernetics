@@ -321,6 +321,7 @@ export default function GuessPage() {
             onDismiss={flash.dismiss}
             onSubmitWifi={(ssid, password) => void flash.submitWifi(ssid, password)}
             onSkipWifi={flash.skipWifi}
+            ownWifi={flash.ownWifi}
           />
           <p className="helper guess-page__send-note">
             Sending puts Forehead on your screen: {index ? index.decks : 0} {index?.decks === 1 ? 'deck' : 'decks'}, {totalWords} words,{' '}

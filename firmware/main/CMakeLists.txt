@@ -10,6 +10,13 @@ if(CONFIG_ESPER_WIFI)
     list(APPEND pages "receiver.html" "setup.html")
 endif()
 
+# The screen's own Wi-Fi (ESPER_WIFI_UPDATE): the page the website talks
+# through, for pictures, commands and signed updates.
+if(CONFIG_ESPER_WIFI_UPDATE)
+    list(APPEND srcs "wifi_update.c" "wifi_update_core.c" "logbuf.c")
+    list(APPEND pages "update.html")
+endif()
+
 # Several screens run from one (ESPER_LINK): the radio link between boards.
 if(CONFIG_ESPER_LINK)
     list(APPEND srcs "link.c" "link_core.c" "near.c" "near_core.c" "near_screen.c")

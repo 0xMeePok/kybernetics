@@ -1,0 +1,256 @@
+// @vitest-environment node
+/**
+ * The screen's own Wi-Fi: the website's side (screenWifi.ts, wifiUpdate.ts), and the screen's side
+ * compiled from its own C (firmware/main/wifi_update_core.c), so the two agree on the details they
+ * pass. The C tests are skipped where there is no C compiler.
+ */
+import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash, generateKeyPairSync, verify } from 'node:crypto'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { networkProblem, parseOwnWifi, screenWifiAddress } from './screenWifi.ts'
+import { loadPlayer, ownWifiName, takesWifiUpdates, WIFI_UPDATE_VERSION } from './wifiUpdate.ts'
+
+const firmware = join(process.cwd(), 'firmware')
+const hasCompiler = spawnSync('cc', ['--version']).status === 0
+const hasSigner = spawnSync('python3', ['-c', 'import cryptography']).status === 0
+const work = mkdtempSync(join(tmpdir(), 'esper-wifi-update-'))
+const host = join(work, 'wifi_update_host')
+
+beforeAll(() => {
+  if (!hasCompiler) return
+  execFileSync('cc', [
+    '-O2',
+    '-Wall',
+    '-Werror',
+    '-I',
+    join(firmware, 'main'),
+    join(firmware, 'test/wifi_update_host.c'),
+    join(firmware, 'main/wifi_update_core.c'),
+    '-o',
+    host,
+  ])
+})
+
+/** Asks the compiled core, one ask per line; answers come back one line each. */
+function ask(...asks: string[]): string[] {
+  return execFileSync(host, [], { input: asks.join('\n') + '\n', encoding: 'utf8' }).trimEnd().split('\n')
+}
+
+type Line = { y: number; scale: number; colour: string; text: string }
+
+/** The card a new screen shows (the 1.9-inch screen is 170 pixels wide). */
+function joinCard(name: string, password: string): Line[] {
+  const out = ask(`join 170|${name}|${password}`)
+  expect(out.at(-1)).toBe('end')
+  return out.slice(0, -1).map((line) => {
+    const [y, scale, colour, ...text] = line.split(' ')
+    return { y: Number(y), scale: Number(scale), colour: colour!, text: text.join(' ') }
+  })
+}
+
+describe.skipIf(!hasCompiler)('the card a new screen shows', () => {
+  it('shows its own Wi-Fi and password, big enough to read', () => {
+    const lines = joinCard('ESPER-A1B2C3', '482177305512')
+    expect(lines.map((line) => line.text)).toEqual(['JOIN WI-FI', 'ESPER-A1B2C3', 'PASSWORD', '482177305512'])
+    expect(lines.every((line) => line.scale === 2)).toBe(true)
+    // Top to bottom, without overlapping (each line is 7 dots of `scale` pixels).
+    for (let i = 1; i < lines.length; i++) expect(lines[i]!.y).toBeGreaterThanOrEqual(lines[i - 1]!.y + 7 * lines[i - 1]!.scale)
+  })
+
+  it('centres its words', () => {
+    // "AB" at scale 2 is 22 pixels wide (two letters 10 wide, a gap of 2), so 74 on each side of 170.
+    const [lit, left, right] = ask('render AB|2|170')[0]!.split(' ').map(Number)
+    expect(lit).toBeGreaterThan(0)
+    expect(left).toBe(74)
+    expect(170 - 1 - right!).toBe(74)
+  })
+
+  it('shrinks what doesn’t fit', () => {
+    expect(Number(ask('fit ESPER-A1B2C3|2|162')[0])).toBe(2)
+    expect(Number(ask('fit ESPER-A1B2C3 AND MORE|2|162')[0])).toBe(1)
+  })
+})
+
+describe.skipIf(!hasCompiler)('what the screen accepts', () => {
+  it('only lets this site, its previews and localhost use its page (as update.html checks)', () => {
+    const origins: [string, boolean][] = [
+      ['https://kybernetics.vercel.app', true],
+      ['https://kybernetics-git-wifi-update-meepok.vercel.app', true],
+      ['http://localhost:5173', true],
+      ['http://127.0.0.1', true],
+      ['http://kybernetics.vercel.app', false],
+      ['https://kybernetics.vercel.app.evil.com', false],
+      ['https://evil-kybernetics-x.vercel.app', false],
+      ['https://kybernetics-x.vercel.app.evil.com', false],
+      ['http://localhost.evil.com', false],
+      ['null', false],
+    ]
+    expect(ask(...origins.map(([origin]) => `origin ${origin}`))).toEqual(origins.map(([, ok]) => (ok ? '1' : '0')))
+
+    // The screen's page checks the same, in JavaScript.
+    const page = readFileSync(join(firmware, 'main/update.html'), 'utf8')
+    const body = page.match(/function allowed\(origin\) \{([\s\S]*?)\n {2}\}/)![1]!
+    const allowed = new Function('origin', body) as (origin: string) => boolean
+    expect(origins.map(([origin]) => allowed(origin))).toEqual(origins.map(([, ok]) => ok))
+  })
+
+  it('reads the network the site sends back to the same name and password', () => {
+    const name = 'Sam’s iPhone & co'
+    const password = 'p@ss word+=%&1'
+    const form = `ssid=${encodeURIComponent(name)}&password=${encodeURIComponent(password)}`
+    expect(ask(`form ${form}|ssid`, `form ${form}|password`, `form ${form}|other`)).toEqual([name, password, '-'])
+    // A form's "+" is a space.
+    expect(ask('form ssid=My+phone&password=x|ssid')).toEqual(['My phone'])
+  })
+
+  it('takes the networks Wi-Fi allows, as the site checks them', () => {
+    const cases: [string, string][] = [
+      ['Phone', 'password1'],
+      ['Phone', ''],
+      ['Phone', 'short'],
+      ['', 'password1'],
+      ['A'.repeat(32), 'x'.repeat(63)],
+      ['A'.repeat(33), 'password1'],
+      ['Phone', 'x'.repeat(64)],
+    ]
+    const screen = ask(...cases.map(([name, password]) => `network ${name}|${password}`))
+    expect(screen).toEqual(['1', '1', '0', '0', '1', '0', '0'])
+    expect(cases.map(([name, password]) => (networkProblem(name, password) ? '0' : '1'))).toEqual(screen)
+  })
+
+  it('makes a twelve-digit password, easy to type on a phone', () => {
+    expect(ask('password 00010203040506070809fffe', 'password ffffffffffffffffffffffff')).toEqual(['012345678954', '555555555555'])
+    expect(ask('password 0102')).toEqual(['-'])
+  })
+
+  it('never goes back to an older version', () => {
+    const cases: [string, string, string][] = [
+      ['1.23.0', '1.24.0', '1'],
+      ['1.24.0', '1.24.0', '0'],
+      ['1.24.1', '1.24.0', '0'],
+      ['1.30.0', '1.24.0', '0'],
+      ['1.9.0', '1.24.0', '1'],
+      ['2.0.0', '10.0.0', '1'],
+      ['1.24', '1.24.1', '1'],
+    ]
+    expect(ask(...cases.map(([a, b]) => `older ${a}|${b}`))).toEqual(cases.map(([, , older]) => older))
+  })
+
+  it('reads a signature only when it’s all there', () => {
+    const sig = 'ab'.repeat(64)
+    expect(ask(`hex ${sig}|64`)).toEqual([sig])
+    expect(ask(`hex ${sig.toUpperCase()}|64`)).toEqual([sig])
+    expect(ask(`hex ${sig.slice(2)}|64`, `hex ${sig}00|64`, `hex ${'zz'.repeat(64)}|64`)).toEqual(['-', '-', '-'])
+  })
+})
+
+describe('the site’s side', () => {
+  it('reads the screen’s own Wi-Fi from its answer over USB, for the card in the box', () => {
+    expect(parseOwnWifi('I (11956) wifi: @own ESPER-118AC0 729421011973')).toEqual({ name: 'ESPER-118AC0', password: '729421011973' })
+    expect(parseOwnWifi('wifi: @own ESPER-118AC0')).toBeNull()
+    expect(parseOwnWifi('wifi: @network none')).toBeNull()
+  })
+
+  it('turns what was typed into the screen’s address', () => {
+    expect(screenWifiAddress('172.20.10.3')).toBe('http://172.20.10.3/')
+    expect(screenWifiAddress(' http://172.20.10.3/ ')).toBe('http://172.20.10.3/')
+    expect(screenWifiAddress('https://172.20.10.3')).toBeNull()
+    expect(screenWifiAddress('')).toBeNull()
+  })
+
+  it('names a linked board’s own Wi-Fi from its MAC, as the screen does', () => {
+    expect(ownWifiName('24:6f:28:a1:b2:c3')).toBe('ESPER-A1B2C3')
+    expect(ownWifiName('nonsense')).toBeNull()
+  })
+
+  it('knows which screens take Wi-Fi updates', () => {
+    expect(takesWifiUpdates('1.23.0')).toBe(false)
+    expect(takesWifiUpdates(WIFI_UPDATE_VERSION)).toBe(true)
+    expect(takesWifiUpdates('1.30.2')).toBe(true)
+    // Not known: let the person try; the guide says what to do if nothing happens.
+    expect(takesWifiUpdates(null)).toBe(true)
+  })
+
+  it('downloads only the player and its signature, and refuses a damaged or unsigned one', async () => {
+    const player = new Uint8Array([1, 2, 3, 4])
+    const sha256 = createHash('sha256').update(player).digest('hex')
+    const signature = 'cd'.repeat(64)
+    const asked: string[] = []
+    const fetcher = (damaged: boolean, signed = true) =>
+      (async (url: string) => {
+        asked.push(url)
+        if (url.endsWith('.bin')) return new Response(damaged ? new Uint8Array([9, 9, 9, 9]) : player)
+        return new Response(
+          JSON.stringify({
+            name: 'ESPER player',
+            version: '1.24.0',
+            board: 'devkit-38',
+            mediaOffset: 0x1d0000,
+            builds: [
+              {
+                chipFamily: 'ESP32',
+                parts: [
+                  { path: 'bootloader.bin', offset: 0x1000, size: 1, sha256: '' },
+                  { path: 'esper_player.bin', offset: 0x10000, size: player.length, sha256, ...(signed ? { signature } : {}) },
+                ],
+              },
+            ],
+          }),
+        )
+      }) as unknown as typeof fetch
+
+    const got = await loadPlayer('devkit-38', fetcher(false))
+    expect(got.version).toBe('1.24.0')
+    expect([...got.bytes]).toEqual([...player])
+    expect(got.signature).toBe(signature)
+    expect(asked.map((url) => url.split('/').pop())).toEqual(['manifest.json', 'esper_player.bin'])
+    await expect(loadPlayer('devkit-38', fetcher(true))).rejects.toThrow('damaged')
+    await expect(loadPlayer('devkit-38', fetcher(false, false))).rejects.toThrow('signed')
+  })
+})
+
+describe.skipIf(!hasSigner)('signing an update', () => {
+  it('signs as the screen checks: ECDSA P-256 over SHA-256, r then s', () => {
+    // The build's signing (firmware/tools/web_firmware.py), with a throwaway key.
+    const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+    const keyFile = join(work, 'key.pem')
+    const playerFile = join(work, 'player.bin')
+    writeFileSync(keyFile, privateKey.export({ type: 'pkcs8', format: 'pem' }))
+    const player = new Uint8Array(5000).map((_, i) => (i * 7) & 0xff)
+    writeFileSync(playerFile, player)
+    const signature = execFileSync(
+      'python3',
+      [
+        '-c',
+        [
+          'import sys',
+          "sys.path.insert(0, 'firmware/tools')",
+          'import web_firmware',
+          'from cryptography.hazmat.primitives import serialization',
+          'key = serialization.load_pem_private_key(open(sys.argv[1], "rb").read(), None)',
+          'print(web_firmware.sign(key, open(sys.argv[2], "rb").read()))',
+        ].join('\n'),
+        keyFile,
+        playerFile,
+      ],
+      { encoding: 'utf8' },
+    ).trim()
+    expect(signature).toMatch(/^[0-9a-f]{128}$/)
+    const ok = (bytes: Uint8Array) => verify('sha256', bytes, { key: publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(signature, 'hex'))
+    expect(ok(player)).toBe(true)
+    const changed = player.slice()
+    changed[100] ^= 1
+    expect(ok(changed)).toBe(false)
+  })
+
+  it('builds in a public key the screen can read', () => {
+    const header = readFileSync(join(firmware, 'main/update_key.h'), 'utf8')
+    const bytes = [...header.matchAll(/0x([0-9a-f]{2})/g)].map((match) => match[1])
+    // Uncompressed: 0x04, then X and Y.
+    expect(bytes).toHaveLength(65)
+    expect(bytes[0]).toBe('04')
+  })
+})

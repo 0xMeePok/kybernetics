@@ -6,10 +6,12 @@
 // Wi-Fi after the first time: it hands the picture to a small page this player
 // serves on the home network (web.c). With the link on (ESPER_LINK), the board
 // plugged in can pass pictures, firmware and commands to boards it added, by
-// radio (link.h).
+// radio (link.h). With the screen's own Wi-Fi on (ESPER_WIFI_UPDATE), a phone
+// sends pictures, commands and signed firmware through it, with no cable
+// (wifi_update.h).
 //
 // Before anything has been sent, or if what's stored is damaged, the screen
-// shows a colour test card. With several pictures stored one after another (a
+// shows a colour test card, with its own Wi-Fi's name and password on it. With several pictures stored one after another (a
 // playlist, see media_format.h), each shows for PLAYLIST_MS, then the next.
 
 #include <stdio.h>
@@ -32,6 +34,9 @@
 #endif
 #if CONFIG_ESPER_LINK
 #include "link.h"
+#endif
+#if CONFIG_ESPER_WIFI_UPDATE
+#include "wifi_update.h"
 #endif
 
 static const char *TAG = "esper";
@@ -85,6 +90,9 @@ static bool show_stored(uint32_t *hold_ms)
         ESP_LOGW(TAG, "stored picture not usable (%s): showing the test card", esp_err_to_name(err));
     }
     test_card_draw();
+#if CONFIG_ESPER_WIFI_UPDATE
+    wifi_update_draw_join();
+#endif
     screen_brightness(100);
     return false;
 }
@@ -117,6 +125,14 @@ void app_main(void)
     // Listen for the website before drawing: the clock asks it for the time as
     // soon as it is drawn, and the answer comes back within milliseconds.
     ESP_ERROR_CHECK(serial_cmd_start());
+#if CONFIG_ESPER_WIFI_UPDATE
+    // Before drawing too: a new screen shows its own Wi-Fi's name and password.
+    // And before the radio starts: Wi-Fi's network side has to be there first.
+    err = wifi_update_init();
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "Wi-Fi didn't start (%s): use USB", esp_err_to_name(err));
+    }
+#endif
 
     uint32_t hold;
     media_lock();
@@ -137,6 +153,9 @@ void app_main(void)
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "radio link didn't start (%s): this screen works on its own", esp_err_to_name(err));
     }
+#endif
+#if CONFIG_ESPER_WIFI_UPDATE
+    wifi_update_start();
 #endif
 
     // Got this far, so this version works: keep it. With rollback on, a new
@@ -178,6 +197,9 @@ void app_main(void)
                 picture = false;
                 hold = 0;
                 test_card_draw();
+#if CONFIG_ESPER_WIFI_UPDATE
+                wifi_update_draw_join();
+#endif
                 screen_brightness(100);
             }
         }

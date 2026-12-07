@@ -5,6 +5,7 @@
 #include "esp_check.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
 #include "bottle_screen.h"
@@ -16,14 +17,27 @@
 #include "link.h"
 #include "near.h"
 #endif
+#if CONFIG_ESPER_WIFI_UPDATE
+#include "wifi_update.h"
+#endif
 
 static const char *TAG = "shots";
 
-static char s_line[128];
-static size_t s_len;
-#if CONFIG_ESPER_LINK
-static size_t s_raw_left; // raw bytes still to come after "link data"
+// One place lines come from: the USB cable, or the screen's own page over
+// Wi-Fi (POST /serial). Each has its own half-read line.
+typedef struct {
+    char line[320]; // long enough for "wifi network" with a name and password, each form-encoded
+    size_t len;
+    size_t raw_left; // raw bytes still to come after "link data"
+    bool usb;
+} feeder_t;
+
+static feeder_t s_usb = {.usb = true};
+#if CONFIG_ESPER_WIFI_UPDATE
+static feeder_t s_wifi;
 #endif
+static SemaphoreHandle_t s_lock; // one command at a time, whichever way it came
+static bool s_from_usb;          // the command running now came over USB
 
 static void run(const char *line)
 {
@@ -36,6 +50,12 @@ static void run(const char *line)
         }
         return;
     }
+#if CONFIG_ESPER_WIFI_UPDATE
+    if (strncmp(line, "wifi", 4) == 0 && (line[4] == ' ' || line[4] == '?' || line[4] == '\0')) {
+        wifi_update_serial_line(line, s_from_usb);
+        return;
+    }
+#endif
     if (strncmp(line, "imu", 3) == 0 && (line[3] == ' ' || line[3] == '?' || line[3] == '\0')) {
         imu_serial_line(line);
         return;
@@ -77,73 +97,117 @@ static void run(const char *line)
 
 void serial_cmd_run(const char *line)
 {
-    // Only from the website itself: a linked board doesn't take link commands from its hub.
-    if (strncmp(line, "link", 4) != 0) {
-        run(line);
+    // Only from the website itself: a linked board doesn't take link commands
+    // from its hub, nor Wi-Fi details (a password never goes over the radio).
+    if (strncmp(line, "link", 4) == 0 || (strncmp(line, "wifi", 4) == 0 && strcmp(line, "wifi?") != 0)) {
+        return;
     }
+    s_from_usb = false;
+    run(line);
 }
 
-void serial_cmd_feed(uint8_t byte)
+static void feed_byte(feeder_t *f, uint8_t byte)
 {
     if (byte == '\n' || byte == '\r') {
-        s_line[s_len] = '\0';
-        size_t len = s_len;
-        s_len = 0;
+        f->line[f->len] = '\0';
+        size_t len = f->len;
+        f->len = 0;
         if (!len) {
             return;
         }
+        s_from_usb = f->usb;
 #if CONFIG_ESPER_LINK
-        if (strncmp(s_line, "link", 4) == 0 && (s_line[4] == ' ' || s_line[4] == '?' || s_line[4] == '\0')) {
-            s_raw_left = link_serial_line(s_line);
+        if (strncmp(f->line, "link", 4) == 0 && (f->line[4] == ' ' || f->line[4] == '?' || f->line[4] == '\0')) {
+            f->raw_left = link_serial_line(f->line);
             return;
         }
-        if (strncmp(s_line, "near", 4) == 0 && (s_line[4] == ' ' || s_line[4] == '?' || s_line[4] == '\0')) {
-            near_serial_line(s_line);
+        if (strncmp(f->line, "near", 4) == 0 && (f->line[4] == ' ' || f->line[4] == '?' || f->line[4] == '\0')) {
+            near_serial_line(f->line);
             return;
         }
 #endif
-        run(s_line);
+        run(f->line);
         return;
     }
     // Anything else that isn't text (Improv packets) starts the line over.
     // Bytes from 0x80 up are UTF-8, as in a board's name.
-    if (byte < 0x20 || byte == 0x7F || s_len >= sizeof(s_line) - 1) {
-        s_len = 0;
+    if (byte < 0x20 || byte == 0x7F || f->len >= sizeof(f->line) - 1) {
+        f->len = 0;
         return;
     }
-    s_line[s_len++] = (char)byte;
+    f->line[f->len++] = (char)byte;
 }
+
+static void feed(feeder_t *f, const uint8_t *data, size_t n)
+{
+    if (s_lock) {
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+    }
+    for (size_t i = 0; i < n;) {
+#if CONFIG_ESPER_LINK
+        if (f->raw_left) {
+            size_t take = n - i < f->raw_left ? n - i : f->raw_left;
+            f->raw_left -= take;
+            link_serial_data(data + i, take);
+            i += take;
+            continue;
+        }
+#endif
+        feed_byte(f, data[i++]);
+    }
+    if (s_lock) {
+        xSemaphoreGive(s_lock);
+    }
+}
+
+// The raw bytes of a "link data" stopped part way: give up on them.
+static void stalled(feeder_t *f)
+{
+#if CONFIG_ESPER_LINK
+    if (s_lock) {
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+    }
+    if (f->raw_left) {
+        f->raw_left = 0;
+        link_serial_data_stalled();
+    }
+    if (s_lock) {
+        xSemaphoreGive(s_lock);
+    }
+#endif
+}
+
+void serial_cmd_feed(uint8_t byte)
+{
+    feed(&s_usb, &byte, 1);
+}
+
+#if CONFIG_ESPER_WIFI_UPDATE
+void serial_cmd_wifi(const uint8_t *data, size_t len)
+{
+    feed(&s_wifi, data, len);
+}
+
+void serial_cmd_wifi_stalled(void)
+{
+    stalled(&s_wifi);
+}
+#endif
 
 #if !CONFIG_ESPER_WIFI
 static void listen(void *arg)
 {
     uint8_t buf[256];
-#if CONFIG_ESPER_LINK
     int idle = 0;
-#endif
     for (;;) {
         int n = usb_port_read(buf, sizeof(buf), pdMS_TO_TICKS(50));
-#if CONFIG_ESPER_LINK
-        // The raw bytes of a "link data" stopped part way: give up on them after a second.
-        if (n <= 0 && s_raw_left && ++idle >= 20) {
-            s_raw_left = 0;
-            link_serial_data_stalled();
+        // A transfer stopped part way: give up on it after a second.
+        if (n <= 0 && s_usb.raw_left && ++idle >= 20) {
+            stalled(&s_usb);
         }
         if (n > 0) {
             idle = 0;
-        }
-#endif
-        for (int i = 0; i < n;) {
-#if CONFIG_ESPER_LINK
-            if (s_raw_left) {
-                size_t take = (size_t)(n - i) < s_raw_left ? (size_t)(n - i) : s_raw_left;
-                s_raw_left -= take;
-                link_serial_data(buf + i, take);
-                i += (int)take;
-                continue;
-            }
-#endif
-            serial_cmd_feed(buf[i++]);
+            feed(&s_usb, buf, (size_t)n);
         }
     }
 }
@@ -151,6 +215,8 @@ static void listen(void *arg)
 
 esp_err_t serial_cmd_start(void)
 {
+    s_lock = xSemaphoreCreateMutex();
+    ESP_RETURN_ON_FALSE(s_lock, ESP_ERR_NO_MEM, TAG, "no memory");
 #if !CONFIG_ESPER_WIFI
     // Room for a whole piece of a picture passed on to a linked board (link.h).
     ESP_RETURN_ON_ERROR(usb_port_start(4096), TAG, "usb");

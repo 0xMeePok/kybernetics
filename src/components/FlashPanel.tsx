@@ -3,6 +3,8 @@ import { boardFor, boards, type BoardId } from '../boards.ts'
 import { wifiEnabled } from '../features.ts'
 import { FLASH_COPY, needsChromeMessage, problemMessage } from '../flash/copy.ts'
 import { busy, type ConnectState, type FlashState } from '../flash/useFlash.ts'
+import { useScreenWifi, type OwnWifi } from '../flash/screenWifi.ts'
+import ScreenWifiConnect from './ScreenWifiConnect.tsx'
 import type { LinkedBoard } from '../link/hubLines.ts'
 import { SELF, targetBoards, targetName, targetsSelf, toggleSendTarget, useLinked, useSendTarget, type Linked, type SendTarget } from '../link/linked.ts'
 import './flash-panel.css'
@@ -29,6 +31,8 @@ type FlashPanelProps = {
   onDismiss: () => void
   onSubmitWifi: (ssid: string, password: string) => void
   onSkipWifi: () => void
+  /** The screen's own Wi-Fi's name and password, once it said them over USB: for the card in the box. */
+  ownWifi?: OwnWifi | null
   /**
    * Sends by radio through the board plugged in to boards it added (the Boards page). Without it,
    * sends only go to the board plugged in.
@@ -43,8 +47,11 @@ function percent(fraction: number): number {
 
 export default function FlashPanel(props: FlashPanelProps) {
   const { state, blocked, usbAvailable } = props
-  const wifi = wifiEnabled()
-  const wireless = wifi && props.screenUrl !== null
+  // The old home-network Wi-Fi (VITE_WIFI), or else the screen's own Wi-Fi, which a phone joins.
+  const legacy = wifiEnabled()
+  const screenWifi = useScreenWifi().screen
+  const wifi = true
+  const wireless = legacy ? props.screenUrl !== null : screenWifi !== null
   const helperId = useId()
   const working = busy(state)
   const held = working || blocked !== null || state.phase === 'wifi-setup'
@@ -60,7 +67,7 @@ export default function FlashPanel(props: FlashPanelProps) {
 
   // Why a button that looks available can't go yet, said when it's clicked.
   const [why, setWhy] = useState<string | null>(null)
-  let helper: string = !wifi ? FLASH_COPY.helperUsb : wireless ? FLASH_COPY.helperWifi : FLASH_COPY.connectFirst
+  let helper: string = wireless ? FLASH_COPY.helperWifi : FLASH_COPY.connectFirst
   if (to) helper = self ? FLASH_COPY.linkedSelfHelper : FLASH_COPY.linkedHelper
   if (blocked) helper = blocked
   else if (why) helper = why
@@ -68,18 +75,21 @@ export default function FlashPanel(props: FlashPanelProps) {
   return (
     <section className="flash" aria-label="Put it on your screen">
       {canLink ? <SendTo linked={linked} target={target} disabled={working} /> : null}
-      {wifi && !to ? <ScreenConnect {...props} disabled={working} /> : null}
+      {legacy && !to ? <ScreenConnect {...props} disabled={working} /> : null}
+      {!legacy && !(to && props.usbAvailable && !screenWifi) ? <ScreenWifiConnect disabled={working} /> : null}
       <div className={`flash__buttons${to ? ' flash__buttons--one' : ''}`}>
         {to ? (
           <SendButton
             label={FLASH_COPY.sendLinked(targetName(target, linked))}
-            disabled={held || !usbAvailable || (self && props.board === null)}
+            disabled={held || (!usbAvailable && !screenWifi) || (self && !screenWifi && props.board === null)}
             describedBy={helperId}
             onClick={() => {
               setWhy(null)
               props.onStartLinked?.(to, self)
             }}
-            onBlocked={() => setWhy(!usbAvailable ? needsChromeMessage() : self && props.board === null ? FLASH_COPY.pickBoard : null)}
+            onBlocked={() =>
+              setWhy(!usbAvailable && !screenWifi ? FLASH_COPY.connectFirst : self && props.board === null ? FLASH_COPY.pickBoard : null)
+            }
           />
         ) : null}
         {wifi && !to ? (
@@ -102,6 +112,12 @@ export default function FlashPanel(props: FlashPanelProps) {
         {helper}
       </p>
       <FlashStatus {...props} />
+      {props.ownWifi ? (
+        <p className="helper flash__own-wifi" role="status">
+          {FLASH_COPY.ownWifi} <strong>{props.ownWifi.name}</strong> · {FLASH_COPY.ownWifiPassword}{' '}
+          <strong>{props.ownWifi.password}</strong>
+        </p>
+      ) : null}
       {usbAvailable ? (
         <details className="flash__usb">
           <summary>

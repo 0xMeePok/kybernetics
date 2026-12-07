@@ -12,6 +12,10 @@
 #include "esp_log.h"
 #include "esp_now.h"
 #include "esp_ota_ops.h"
+#include "esp_app_desc.h"
+#if CONFIG_ESPER_WIFI_UPDATE
+#include "wifi_update_core.h"
+#endif
 #include "esp_random.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -559,6 +563,18 @@ static uint8_t in_end(void)
     uint8_t code = LINK_ACK_OK;
     if (s_in.what == LINK_WHAT_FIRMWARE) {
         esp_err_t err = esp_ota_end(s_in.ota);
+        esp_app_desc_t desc;
+        if (err == ESP_OK && (esp_ota_get_partition_description(s_in.part, &desc) != ESP_OK ||
+                              strcmp(desc.project_name, esp_app_get_description()->project_name) != 0)) {
+            err = ESP_ERR_OTA_VALIDATE_FAILED; // only the player
+        }
+#if CONFIG_ESPER_WIFI_UPDATE
+        // Never back to an older version, as over Wi-Fi (wifi_update.c).
+        if (err == ESP_OK && wu_version_older(desc.version, ESPER_FIRMWARE_VERSION)) {
+            ESP_LOGW(TAG, "new firmware %s is older than this one: not used", desc.version);
+            err = ESP_ERR_INVALID_VERSION;
+        }
+#endif
         if (err == ESP_OK) {
             err = esp_ota_set_boot_partition(s_in.part);
         }

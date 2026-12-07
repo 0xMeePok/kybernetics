@@ -8,8 +8,10 @@ export const FLASH_COPY = {
   sendWifi: 'Send over Wi-Fi',
   sendUsb: 'Send over USB',
   helperUsb: 'Plug your screen in with a USB cable. The first time, Chrome asks you to pick it.',
-  helperWifi: 'Wi-Fi sends straight from this page. USB installs everything, for the first time or if Wi-Fi isn’t working.',
-  connectFirst: 'Connect to your screen above to send over Wi-Fi.',
+  helperWifi: 'Sends go straight to your screen over its own Wi-Fi.',
+  connectFirst: 'Join your screen’s Wi-Fi and tap Connect above to send to it.',
+  ownWifi: 'Its own Wi-Fi (for the card in the box):',
+  ownWifiPassword: 'password',
   connectHeading: 'Your screen on Wi-Fi',
   connectHelper:
     'Enter its name or address, like ESPER-49F5C0 (its setup Wi-Fi name) or 192.168.0.16. New screen? Plug it into power, join its ESPER Wi-Fi on your phone and pick your home Wi-Fi; the setup page brings you back here.',
@@ -143,7 +145,7 @@ const MESSAGES: Record<FlashProblem, string> = {
   'other-screen': "The screen at that address isn't a Kybernetics screen this site can send to. Set it up again with USB.",
   failed: "The picture didn't reach your screen. Try again.",
   'hub-old':
-    'The board plugged in has firmware from before linking. Send anything to it over USB once to update it, then try again.',
+    'Your main screen has firmware from before linking. Update it first on the Update page (over Wi-Fi, or with its USB cable), then try again.',
   'hub-radio-off': "The radio on the board plugged in didn't start. Restart it from the serial panel and try again.",
   'hub-silent': 'The board plugged in stopped answering. Unplug it, plug it back in, and try again.',
   'hub-child':

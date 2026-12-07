@@ -186,7 +186,7 @@ describe('Proximity page', () => {
 
   it('connects, and lists the paired boards and how near each one is', async () => {
     await mount()
-    await click(button('Connect to it'))
+    await click(button('connect over USB'))
     expect(board.lines[0]).toBe('near ?')
     expect(row('Bar left').textContent).toContain('Right here')
     expect(row('Bar left').textContent).toContain('This board hears it at -31 dBm; it hears this one at -30 dBm.')
@@ -205,7 +205,7 @@ describe('Proximity page', () => {
     await mount()
     vi.useFakeTimers({ toFake: ['setTimeout'] })
     await act(async () => {
-      button('Connect to it').click()
+      button('connect over USB').click()
     })
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000)
@@ -217,7 +217,7 @@ describe('Proximity page', () => {
 
   it('pairs a board held next to it', async () => {
     await mount()
-    await click(button('Connect to it'))
+    await click(button('connect over USB'))
     await click(button('Look for a board'))
     expect(board.lines).toContain('near pair')
     expect(document.querySelector('.near-pairing')?.textContent).toMatch(/Looking for a board… \d+ s left/)
@@ -231,7 +231,7 @@ describe('Proximity page', () => {
 
   it('renames the board, calibrates a pair, and forgets one after asking', async () => {
     await mount()
-    await click(button('Connect to it'))
+    await click(button('connect over USB'))
     const field = document.querySelector<HTMLInputElement>('.near-name input')!
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'Alex')

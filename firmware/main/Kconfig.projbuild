@@ -42,6 +42,18 @@ menu "ESPER screen"
             never opens a hotspot. Turn it on together with VITE_WIFI on the
             website (src/features.ts).
 
+    config ESPER_WIFI_UPDATE
+        bool "The screen's own Wi-Fi: pictures and signed updates from a phone"
+        depends on !ESPER_WIFI
+        default y
+        help
+            The screen always makes its own Wi-Fi, ESPER-xxxxxx, with a
+            password of its own. A phone joins it and the website sends
+            pictures, commands and signed firmware through it, with no
+            cable. For Boards, it can also join one Wi-Fi network it was
+            told about. Works alongside the radio link. See
+            main/wifi_update.h.
+
     config ESPER_LINK
         bool "Link: run several screens from one"
         depends on !ESPER_WIFI

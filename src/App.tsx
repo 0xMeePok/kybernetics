@@ -6,6 +6,7 @@ import NearPage from './components/near/NearPage.tsx'
 import ShotsPage from './components/shots/ShotsPage.tsx'
 import TextPage from './components/text/TextPage.tsx'
 import HomePage from './components/home/HomePage.tsx'
+import UpdatePage from './components/update/UpdatePage.tsx'
 import { usePage } from './route.ts'
 
 export default function App() {
@@ -19,5 +20,6 @@ export default function App() {
   if (page === 'bottle') return <BottlePage />
   if (page === 'boards') return <BoardsPage />
   if (page === 'proximity') return <NearPage />
+  if (page === 'update') return <UpdatePage />
   return <PicturesPage key="pictures" />
 }

@@ -159,7 +159,7 @@ export default function WifiUpdateDialog(props: WifiUpdateDialogProps) {
             <li>
               Pick <strong>{props.wifiName ?? 'your screen’s Wi-Fi'}</strong>
               {props.wifiName ? '' : ' (its name starts with ESPER-)'} and type its password. Both are on the card that came with{' '}
-              {who}, and on the screen itself until it’s sent something.
+              {who}. If {who} still shows a QR code, you can point the camera at it instead.
             </li>
             <li>If your phone says the network has no internet, choose to stay connected.</li>
             <li>

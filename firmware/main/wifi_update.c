@@ -165,14 +165,42 @@ static void draw_bar(uint32_t done, uint32_t total)
     }
 }
 
+// The QR code a phone's camera joins the screen's Wi-Fi with: dark modules on
+// a white square, its light border included, centred at `y`.
+static void draw_qr(int y)
+{
+    char text[WU_QR_MAX_TEXT + 1];
+    static uint8_t modules[WU_QR_SIZE * WU_QR_SIZE];
+    if (!wu_wifi_qr_text(s_own_name, s_own_password, text, sizeof(text)) || wu_qr(text, -1, modules) < 0) {
+        return;
+    }
+    int x = (BOARD_LCD_WIDTH - WU_QR_PIXELS) / 2;
+    screen_fill_rect(x, y, WU_QR_PIXELS, WU_QR_PIXELS, WU_WHITE);
+    int left = x + WU_QR_QUIET * WU_QR_SCALE, top = y + WU_QR_QUIET * WU_QR_SCALE;
+    for (int row = 0; row < WU_QR_SIZE; row++) {
+        for (int col = 0; col < WU_QR_SIZE;) { // one rectangle for each run of dark modules
+            int run = 0;
+            while (col + run < WU_QR_SIZE && modules[row * WU_QR_SIZE + col + run]) {
+                run++;
+            }
+            if (run) {
+                screen_fill_rect(left + col * WU_QR_SCALE, top + row * WU_QR_SCALE, run * WU_QR_SCALE, WU_QR_SCALE, WU_BLACK);
+            }
+            col += run ? run : 1;
+        }
+    }
+}
+
 void wifi_update_draw_join(void)
 {
-    wu_line_t lines[4];
-    int n = wu_join_lines(s_own_name, s_own_password, BOARD_LCD_WIDTH, 16, lines, 4);
-    screen_fill_rect(0, 8, BOARD_LCD_WIDTH, 96, WU_BLACK);
+    const int top = 16;
+    wu_line_t lines[5];
+    int n = wu_join_lines(s_own_name, s_own_password, BOARD_LCD_WIDTH, top, lines, 5);
+    screen_fill_rect(0, 8, BOARD_LCD_WIDTH, top - 8 + WU_JOIN_HEIGHT, WU_BLACK);
     for (int i = 0; i < n; i++) {
         draw_text(lines[i].text, lines[i].y, lines[i].scale, lines[i].colour);
     }
+    draw_qr(top + WU_JOIN_QR_Y);
 }
 
 // ---- The radio ----

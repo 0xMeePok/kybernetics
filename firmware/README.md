@@ -12,53 +12,22 @@ different pins, so each gets its own build. Firmware for the wrong board never s
 the backlight on, and the screen looks dead. The website asks which board you
 have before installing, and the screen prints its board in its boot log.
 
-It shows the picture or GIF the website sends. **Wi-Fi is off for now**
-(`CONFIG_ESPER_WIFI=n` in `sdkconfig.defaults`): the website sends over USB
-only, and none of the Wi-Fi code below is built in, so the screen never opens a
-hotspot. With it on (and `VITE_WIFI=true` on the website), the website can send
-a new one over Wi-Fi:
+It shows the picture or GIF the website sends, and runs the shot counter,
+Forehead, Spin the Bottle, the clock, Boards and Proximity. **Wi-Fi is on by
+default** (player 1.24.0 and newer): every screen runs its own Wi-Fi network,
+so a phone sends to it, runs it and updates it with no cable and no buttons. A
+computer can still do all of it over USB, and USB is how a screen gets its
+first firmware.
 
-- The **first time**, the website installs everything over USB, then gives the
-  screen your Wi-Fi details with [Improv Serial](https://www.improv-wifi.com/serial/).
-  Or, with no USB: a screen with no Wi-Fi saved (or one it can't reach for a
-  while) opens a **setup hotspot** called `ESPER-XXXXXX`, with no password. Join
-  it on a phone or computer and a setup page opens (or go to
-  `http://192.168.4.1/`); pick your Wi-Fi and type the password. The page then
-  links to the website with the screen's address, and the hotspot turns off 90
-  seconds later.
-- **After that**, the website posts the picture to `POST /media` on your
-  Wi-Fi, straight from its own page (`web.c` answers CORS for the website's
-  addresses only). Browsers that won't allow that get a small page the screen
-  serves (`main/receiver.html`), which the website hands the picture to. The
-  screen saves it to its `media` partition and shows it straight away.
-
-**Several screens from one** (`CONFIG_ESPER_LINK`, on; off whenever Wi-Fi is
-on, since both use the one radio): the board plugged into the website is the
-**hub**. On the website's Boards page it looks for boards for a minute, and a
-board held right next to it (heard at -45 dBm or stronger, a few centimetres)
-joins as its **child**: the two work out a shared key with X25519, and the child
-flashes green. The ESP32-C3 Super Mini's small antenna sends and hears about
-20 dB weaker than a DevKit's (`BOARD_ANTENNA_DB`), so each board says what its
-antenna costs in the handshake, and "right next to it" allows for both: -65 dBm
-for a C3 and a DevKit, -85 for two C3s. Two DevKits still need -45. From then on the website can send any picture, text design,
-clock or shot counter to a child, run the shot counter's commands on it, and
-update its firmware, all through the hub by ESP-NOW: Wi-Fi frames straight from
-board to board on channel 1, with no router and no network joined. Every frame
-is signed (HMAC-SHA256) with the pair's key, so a child only obeys its own hub,
-and an old frame played back is refused. Pictures from the website reach the hub
-over USB in 1 KB pieces; firmware the hub copies to a child of the same board
-from its own flash, so it doesn't have to come over USB at all. The hub and its
-children are kept in NVS, so they survive a restart and a USB install. The
-"link ..." commands and the hub's answers are in `main/link.h`, the frames in
-`main/link_core.h`.
-
-**The screen's own Wi-Fi** (`CONFIG_ESPER_WIFI_UPDATE`, on; from player
-1.24.0): how a phone reaches the screen, with no cable and no buttons. The
+**The screen's own Wi-Fi** (`CONFIG_ESPER_WIFI_UPDATE`, on by default; from
+player 1.24.0): how a phone reaches the screen, with no cable and no buttons. The
 screen always runs an access point, `ESPER-XXXXXX` (the end of its MAC), WPA2
 with a 12-digit password it makes once and keeps in NVS (namespace `wifiup`),
 on the radio link's channel so the link keeps working. The password is printed
 on the card in the box: `wifi?` over USB answers `wifi: @own NAME PASSWORD`,
-and a new screen shows both on its test card until something is sent to it.
+and a new screen shows both on its test card until something is sent to it,
+with a QR code under them (`WIFI:T:WPA;S:NAME;P:PASSWORD;;`, version 3-L,
+4 pixels a module) that a phone's camera joins it with.
 The phone joins it and the website opens the screen's own page,
 `http://192.168.4.1/` (`main/update.html`), in a new tab, and asks it with
 `postMessage` to make each call: `GET /info`, `GET /log`, `POST /serial`
@@ -84,6 +53,26 @@ A phone on the network then reaches each screen at its address there. A
 password is never sent by radio: a hub refuses to pass on any `wifi` command
 but `wifi?`. `wifi forget` clears it. The serial lines are listed in
 `main/wifi_update.h`.
+
+**Several screens from one** (`CONFIG_ESPER_LINK`, on; off only in the older
+home-network mode below, since both use the one radio): the board plugged into the website is the
+**hub**. On the website's Boards page it looks for boards for a minute, and a
+board held right next to it (heard at -45 dBm or stronger, a few centimetres)
+joins as its **child**: the two work out a shared key with X25519, and the child
+flashes green. The ESP32-C3 Super Mini's small antenna sends and hears about
+20 dB weaker than a DevKit's (`BOARD_ANTENNA_DB`), so each board says what its
+antenna costs in the handshake, and "right next to it" allows for both: -65 dBm
+for a C3 and a DevKit, -85 for two C3s. Two DevKits still need -45. From then on the website can send any picture, text design,
+clock or shot counter to a child, run the shot counter's commands on it, and
+update its firmware, all through the hub by ESP-NOW: Wi-Fi frames straight from
+board to board on channel 1, with no router and no network joined. Every frame
+is signed (HMAC-SHA256) with the pair's key, so a child only obeys its own hub,
+and an old frame played back is refused. Pictures from the website reach the hub
+over USB in 1 KB pieces; firmware the hub copies to a child of the same board
+from its own flash, so it doesn't have to come over USB at all. The hub and its
+children are kept in NVS, so they survive a restart and a USB install. The
+"link ..." commands and the hub's answers are in `main/link.h`, the frames in
+`main/link_core.h`.
 
 **Proximity** (with the link): two boards pair once on the website's
 Proximity page, held side by side like adding a board, and agree a key the
@@ -155,6 +144,25 @@ below), each shows for 15 s, then the next.
 You don't need any of this to use the screen: the website builds nothing and
 installs the copy in `public/firmware/esper-1.9/`. This folder is for changing
 the player.
+
+**The older home-network mode** (`CONFIG_ESPER_WIFI`, off in
+`sdkconfig.defaults`, with `VITE_WIFI=true` on the website) is still in the
+code but not built. The screen's own Wi-Fi replaces it, and it can't run next
+to the radio link. With it on, the screen joins your home Wi-Fi instead:
+
+- The **first time**, the website installs everything over USB, then gives the
+  screen your Wi-Fi details with [Improv Serial](https://www.improv-wifi.com/serial/).
+  Or, with no USB: a screen with no Wi-Fi saved (or one it can't reach for a
+  while) opens a **setup hotspot** called `ESPER-XXXXXX`, with no password. Join
+  it on a phone or computer and a setup page opens (or go to
+  `http://192.168.4.1/`); pick your Wi-Fi and type the password. The page then
+  links to the website with the screen's address, and the hotspot turns off 90
+  seconds later.
+- **After that**, the website posts the picture to `POST /media` on your
+  Wi-Fi, straight from its own page (`web.c` answers CORS for the website's
+  addresses only). Browsers that won't allow that get a small page the screen
+  serves (`main/receiver.html`), which the website hands the picture to. The
+  screen saves it to its `media` partition and shows it straight away.
 
 ## Wiring
 
@@ -306,17 +314,17 @@ main/
 ├── usb_port.c       the USB serial port: UART0 through the DevKit's USB chip, or the C3's own USB
 ├── serial_cmd.c     "shots N", "shots drink N", "shots turn N", "shots place N", "shots?", "bottle spin|truth|dare", "imu ?" and "time MS OFFSET" from the website over USB
 ├── gif_decoder.c    streaming GIF decoder (plain C, tested on a computer)
-├── network.c        Wi-Fi station, setup hotspot, mDNS name esper-xxxxxx.local, Improv over USB
-├── dns.c            answers every name with the screen while the setup hotspot is on
-├── setup.html       the setup hotspot's page: pick a network, type the password
+├── network.c        older home-network mode (off): Wi-Fi station, setup hotspot, mDNS name, Improv over USB
+├── dns.c            older home-network mode (off): answers every name while the setup hotspot is on
+├── setup.html       older home-network mode (off): the setup hotspot's page
 ├── improv.c         Improv Serial (plain C, tested on a computer)
-├── web.c            GET /, /info, /log; POST /media; setup routes; CORS for the website
+├── web.c            older home-network mode (off): GET /, /info, /log; POST /media; CORS for the website
 ├── wifi_update.c    the screen's own Wi-Fi, always on: GET /, /info, /log, POST /serial, /media, /update (signed), /network
-├── wifi_update_core.c a new screen's Wi-Fi card, password, version and signature checks, form reading (plain C, tested on a computer)
+├── wifi_update_core.c a new screen's Wi-Fi card and its QR code, password, version and signature checks, form reading (plain C, tested on a computer)
 ├── update.html      the screen's page: the website asks it to make each call, from a new tab
 ├── update_key.h     the public half of the update key (tools/make_update_key.sh)
 ├── logbuf.c         keeps the last 8 KB of log for GET /log (reading it over Wi-Fi)
-├── receiver.html    the fallback page the website opens to hand over a picture
+├── receiver.html    older home-network mode (off): the fallback page for handing over a picture
 └── test_card.c      the colour test card
 ```
 
@@ -397,8 +405,9 @@ tools/build_web.sh
 docker run --rm -v "$PWD/..":/project -v ~/.kybernetics:/keys:ro -e KYBERNETICS_UPDATE_KEY=/keys/update_key.pem -w /project/firmware espressif/idf:v6.1 tools/build_web.sh
 ```
 
-That builds once per board (`sdkconfig.board.devkit-38` and
-`sdkconfig.board.devkit-30` on top of `sdkconfig.defaults`) and writes
+That builds once per board (`sdkconfig.board.devkit-38`,
+`sdkconfig.board.devkit-30` and `sdkconfig.board.c3-mini` on top of
+`sdkconfig.defaults`) and writes
 `public/firmware/esper-1.9/<board>/`: bootloader, partition table, player and a
 `manifest.json` in the ESP Web Tools format (`builds` → `chipFamily` → `parts`),
 plus the board, each part's size and SHA-256, and the player's signature. The website refuses to install
@@ -422,13 +431,12 @@ I (…) esper: backlight on: showing the picture
 
 The website compares the CRC with the one it sent.
 
-Without a USB cable, the website can read the same lines over Wi-Fi ("Show
-log over Wi-Fi", and on its own after a Wi-Fi send): `GET /log?since=N`
+Without a USB cable, the website reads the same lines over the screen's own
+Wi-Fi while it's connected: `GET /log?since=N`
 returns the log written since byte N from the last 8 KB the player keeps,
 with `X-Log-Start` (where the text really starts) and `X-Log-Next` (what to
 ask for next). It starts once the player is running, so the ROM and
-bootloader lines, and anything from before the screen joined the Wi-Fi, are
-still only on USB.
+bootloader lines are still only on USB.
 
 ## Tests
 
@@ -465,11 +473,12 @@ not run on hardware. These parts are best guesses until it does:
 - **Colour order, invert and the 35-column offset.** RGB with colours inverted
   is what most 1.9-inch IPS ST7789 screens need.
 - **JPEG drawing**, which uses the ROM decoder and can't run on a computer.
-- **Wi-Fi and the receiving page**, which were tested in Chrome against a
-  stand-in for the screen running on a computer.
+- **The older home-network mode and its receiving page**, which were tested in
+  Chrome against a stand-in for the screen running on a computer.
 - **The screen's own Wi-Fi.** It builds, and its card, password, version and
-  signature checks, and the build's signing are tested on a computer, but it
-  hasn't run on a board: the access point next to the radio link, joining a
+  signature checks, and the build's signing are tested on a computer, and a C3
+  boots 1.24.0 and answers `wifi?` with its name and password. Not yet tried
+  with a phone: the access point next to the radio link, joining a
   network for Boards, the website's page in a background tab on a phone
   (iPhones may pause it), and writing the spare slot as it arrives.
 - **The ESP32-C3 Super Mini build.** It builds, but hasn't run on a C3: the

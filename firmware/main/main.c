@@ -2,17 +2,17 @@
 //
 // Shows the picture, GIF or text design in the "media" partition; a design's
 // text scrolls and blinks here on the screen (scene.c). The website writes it
-// over USB. With Wi-Fi on (ESPER_WIFI, off for now) it can also send over
-// Wi-Fi after the first time: it hands the picture to a small page this player
-// serves on the home network (web.c). With the link on (ESPER_LINK), the board
-// plugged in can pass pictures, firmware and commands to boards it added, by
-// radio (link.h). With the screen's own Wi-Fi on (ESPER_WIFI_UPDATE), a phone
-// sends pictures, commands and signed firmware through it, with no cable
-// (wifi_update.h).
+// over the screen's own Wi-Fi (ESPER_WIFI_UPDATE, on by default), where a
+// phone sends pictures, commands and signed firmware with no cable
+// (wifi_update.h), or over USB. With the link on (ESPER_LINK), the main screen
+// passes pictures, firmware and commands to boards it added, by radio
+// (link.h). The older home-network mode (ESPER_WIFI, off) joins your Wi-Fi
+// instead and serves a page there (web.c).
 //
 // Before anything has been sent, or if what's stored is damaged, the screen
-// shows a colour test card, with its own Wi-Fi's name and password on it. With several pictures stored one after another (a
-// playlist, see media_format.h), each shows for PLAYLIST_MS, then the next.
+// shows a colour test card, with its own Wi-Fi's name and password on it.
+// With several pictures stored one after another (a playlist, see
+// media_format.h), each shows for PLAYLIST_MS, then the next.
 
 #include <stdio.h>
 #include "board.h"
@@ -144,8 +144,8 @@ void app_main(void)
 #if CONFIG_ESPER_WIFI
     ESP_ERROR_CHECK(network_start());
     ESP_ERROR_CHECK(web_start());
-#else
-    ESP_LOGI(TAG, "Wi-Fi off in this build: send pictures over USB");
+#elif !CONFIG_ESPER_WIFI_UPDATE
+    ESP_LOGI(TAG, "no Wi-Fi in this build: send pictures over USB");
 #endif
 #if CONFIG_ESPER_LINK
     // Without the radio the screen still works on its own.

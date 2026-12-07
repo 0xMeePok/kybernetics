@@ -32,15 +32,15 @@ menu "ESPER screen"
             noisy or garbled.
 
     config ESPER_WIFI
-        bool "Wi-Fi: change pictures over Wi-Fi"
+        bool "Older home-network mode: join your Wi-Fi"
         default n
         help
-            Joins your Wi-Fi so the website can send pictures without the
-            cable, takes the Wi-Fi details over USB (Improv) or from a setup
-            hotspot (ESPER-xxxxxx), and serves the pages the website sends
-            through. Off for now: pictures go over USB only, and the screen
-            never opens a hotspot. Turn it on together with VITE_WIFI on the
-            website (src/features.ts).
+            The older way to send without a cable: joins your home Wi-Fi,
+            takes its details over USB (Improv) or from an open setup hotspot,
+            and serves the pages the website sends through. Off: the screen's
+            own Wi-Fi (ESPER_WIFI_UPDATE, on by default) replaces it, and this
+            can't run next to the radio link. Turn it on together with
+            VITE_WIFI on the website (src/features.ts).
 
     config ESPER_WIFI_UPDATE
         bool "The screen's own Wi-Fi: pictures and signed updates from a phone"

@@ -13,6 +13,8 @@ import { CLOCK_TYPE, readMediaHeader } from './flash/mediaImage.ts'
 import { browserDriver, setFlashDriver, type FlashDriver } from './flash/useFlash.ts'
 import { UsbError } from './flash/usb.ts'
 import { WifiError } from './flash/wifi.ts'
+import { fakeScreenWifi } from './flash/fakeScreenWifi.ts'
+import { setScreenWifi } from './flash/screenWifi.ts'
 
 class FakeImage {
   onload: (() => void) | null = null
@@ -154,6 +156,7 @@ afterEach(() => {
     act(() => root?.unmount())
     root = null
   }
+  setScreenWifi(null)
   setFlashDriver()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
@@ -712,17 +715,34 @@ describe('with Wi-Fi off, as it ships for now', () => {
     vi.stubEnv('VITE_WIFI', 'false')
   })
 
-  it('offers only USB, even for a screen this browser sent to over Wi-Fi before', async () => {
+  it('asks to join the screen’s own Wi-Fi first, with USB too, and never uses an old home-network address', async () => {
     localStorage.setItem(DEVICE_STORAGE_KEY, JSON.stringify({ url: URLS[0], localUrl: URLS[1], savedAt: 1 }))
     setFlashDriver(fakeDriver())
     const container = await mount()
     await upload(container)
-    expect(wifiButton()).toBeUndefined()
-    expect(document.querySelector('.flash__connect')).toBeNull()
+    expect(document.querySelector('.screen-wifi')?.textContent).toContain('ESPER-')
     expect(flashText()).not.toContain(FLASH_COPY.sendingTo)
-    expect(flashText()).toContain(FLASH_COPY.helperUsb)
-    expect(flashText()).not.toContain('Wi-Fi')
+    expect(flashText()).toContain(FLASH_COPY.connectFirst)
+    expect(wifiButton()?.getAttribute('aria-disabled')).toBe('true')
     expect(usbButton()?.getAttribute('aria-disabled')).toBeNull()
+  })
+
+  it('sends over the screen’s own Wi-Fi once connected, with no cable', async () => {
+    setFlashDriver(fakeDriver())
+    const container = await mount()
+    await upload(container)
+    let fake: ReturnType<typeof fakeScreenWifi> | undefined
+    await act(async () => {
+      fake = fakeScreenWifi()
+    })
+    expect(document.querySelector('.screen-wifi')?.textContent).toContain('Connected to ESPER-AABBCC')
+    expect(flashText()).toContain(FLASH_COPY.helperWifi)
+    await click(wifiButton()!)
+    await settle(60)
+    expect(fake!.media).toHaveLength(1)
+    expect(readMediaHeader(fake!.media[0]!)).not.toBeNull()
+    expect(calls.write).toBeUndefined()
+    expect(flashText()).toContain(FLASH_COPY.done)
   })
 
   it('installs over USB without asking for Wi-Fi, and shows every line the screen prints', async () => {
@@ -753,13 +773,12 @@ describe('with Wi-Fi off, as it ships for now', () => {
     expect(document.querySelector('.serial__log')?.textContent).toContain('ESPER player 1.6.1')
   })
 
-  it("doesn't point to Wi-Fi when USB can't be used", async () => {
+  it('says when this browser can’t show the list of USB devices', async () => {
     setFlashDriver({ ...fakeDriver(), choosePort: async () => null })
     const container = await mount()
     await upload(container)
     await click(usbButton())
     await settle()
     expect(flashText()).toContain("this browser didn't show the list of USB devices")
-    expect(flashText()).not.toContain('Wi-Fi')
   })
 })

@@ -1,6 +1,6 @@
 {
   "name": "ESPER player",
-  "version": "1.23.0",
+  "version": "1.24.0",
   "screen": "1.9",
   "board": "devkit-30",
   "mediaOffset": 1900544,
@@ -12,8 +12,8 @@
         {
           "path": "bootloader.bin",
           "offset": 4096,
-          "size": 26192,
-          "sha256": "b9dfbce9063402f0ec9ff54ecfd2f7e997a98921b330c14155d4e242aca3b0eb"
+          "size": 24784,
+          "sha256": "e9f376c880874da25ce23a634baddd6e9e832e422ae4bf1da33593495780f1d0"
         },
         {
           "path": "partition-table.bin",
@@ -30,8 +30,9 @@
         {
           "path": "esper_player.bin",
           "offset": 65536,
-          "size": 797680,
-          "sha256": "34a6596756d2f37f84350a91fb62640e23e3e5d08eaccd91caf9b68bb96e952a"
+          "size": 820768,
+          "sha256": "ac1f471473107b42d411ecd8230680c174fd1057d9b66cbca2eb8392e51b5fb7",
+          "signature": "0961c2b21adac2255fa4782e3e2a3acc9bc5df4e5b34e56f7d4ef803e943b72e5df567123f40587b96144ab1657323b731234e7d5a66cfb28d5d05015b603177"
         }
       ]
     }

@@ -288,6 +288,7 @@ export default function ShotsPage() {
             onDismiss={flash.dismiss}
             onSubmitWifi={(ssid, password) => void flash.submitWifi(ssid, password)}
             onSkipWifi={flash.skipWifi}
+            ownWifi={flash.ownWifi}
           />
           <p className="helper shots-page__send-note">
             Sending puts the shot counter on your screen: {drinkLabel.toLowerCase()}, {standing}, {placed}, starting from {count}.

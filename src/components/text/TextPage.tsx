@@ -440,6 +440,7 @@ export default function TextPage() {
             onDismiss={flash.dismiss}
             onSubmitWifi={(ssid, password) => void flash.submitWifi(ssid, password)}
             onSkipWifi={flash.skipWifi}
+            ownWifi={flash.ownWifi}
           />
           {/* A USB send installs the newest player, so only Wi-Fi sends can meet an old one. */}
           {wifiEnabled() ? (

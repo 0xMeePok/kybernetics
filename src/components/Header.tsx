@@ -37,7 +37,11 @@ const COPY: Record<PageId, { tagline: string; subtitle: string }> = {
   },
   boards: {
     tagline: 'Run several screens from one.',
-    subtitle: 'Keep one board plugged in, add others by holding them next to it, then send to any of them by radio from the other pages.',
+    subtitle: 'Connect your phone to one screen over its Wi-Fi, add others by holding them next to it, then send to any of them from the other pages.',
+  },
+  update: {
+    tagline: 'Get the newest version on your screen.',
+    subtitle: 'Over your screen’s own Wi-Fi with no cable, the best way, or with a USB cable. A short guide shows you each step.',
   },
 }
 

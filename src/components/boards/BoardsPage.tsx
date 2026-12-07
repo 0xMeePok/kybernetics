@@ -3,6 +3,8 @@ import { boardFor, isBoardId, type BoardId } from '../../boards.ts'
 import { needsChromeMessage, problemFor, problemMessage } from '../../flash/copy.ts'
 import { firmwareVersion, loadFirmware, olderVersion, playerPart } from '../../flash/firmware.ts'
 import { busy as flashBusy, useFlash } from '../../flash/useFlash.ts'
+import { networkProblem, useScreenWifi, type ScreenWifi } from '../../flash/screenWifi.ts'
+import { ownWifiName, takesWifiUpdates, WIFI_UPDATE_VERSION } from '../../flash/wifiUpdate.ts'
 import { mediaBudget } from '../../flashLayout.ts'
 import type { Hub } from '../../link/hub.ts'
 import type { HubMe, LinkedBoard } from '../../link/hubLines.ts'
@@ -12,6 +14,9 @@ import { SCREEN, SCREEN_ID } from '../../screens.ts'
 import Footer from '../Footer.tsx'
 import Header from '../Header.tsx'
 import SerialPanel from '../SerialPanel.tsx'
+import ScreenWifiConnect from '../ScreenWifiConnect.tsx'
+import UpdatePanel, { FallbackMethod } from '../update/UpdatePanel.tsx'
+import WifiUpdateDialog from '../update/WifiUpdateDialog.tsx'
 import '../board-screen.css'
 import '../flash-panel.css'
 import './boards-page.css'
@@ -51,8 +56,11 @@ function messageFor(error: unknown): string {
 }
 
 /**
- * The Boards page: the board plugged in over USB adds others held right next to it, then sends them
- * pictures, commands and firmware by radio (firmware/main/link.h).
+ * The Boards page: one screen, reached over its own Wi-Fi (or USB), adds others held right next to
+ * it, then sends them pictures and commands by radio (firmware/main/link.h). Screens can also all
+ * join one Wi-Fi network, so a phone on that network reaches each of them; that's the only place a
+ * screen joins another network (wifi_update.h). Each board updates over its own Wi-Fi; updating by
+ * radio is the fallback, in a dropdown at the end.
  */
 export default function BoardsPage() {
   const flash = useFlash({
@@ -71,7 +79,10 @@ export default function BoardsPage() {
   const [jobs, setJobs] = useState<Record<string, Job>>({})
   const [versions, setVersions] = useState<Partial<Record<BoardId, string>>>({})
   const stopListening = useRef<(() => void) | null>(null)
-  const connected = flash.monitoring
+  /** The board being updated over Wi-Fi, with the guide open. */
+  const [wifiFor, setWifiFor] = useState<LinkedBoard | null>(null)
+  const wifiScreen = useScreenWifi().screen
+  const connected = flash.monitoring || wifiScreen !== null
   // Unplugged or stopped: nothing is being done with it any more.
   const status: Status = !connected && (shownStatus.kind === 'ready' || shownStatus.kind === 'working') ? { kind: 'idle' } : shownStatus
   const adding = connected ? lookingFor : null
@@ -122,11 +133,11 @@ export default function BoardsPage() {
   }
 
   async function connect() {
-    if (!flash.usbAvailable) {
+    if (!flash.usbAvailable && !wifiScreen) {
       setStatus({ kind: 'error', text: needsChromeMessage() })
       return
     }
-    setStatus({ kind: 'working', text: 'Asking the board plugged in which boards it has…' })
+    setStatus({ kind: 'working', text: 'Asking your main screen which boards it has…' })
     try {
       const hub = await flash.connectHub()
       if (!hub) {
@@ -276,33 +287,48 @@ export default function BoardsPage() {
       <Header page="boards" />
       <main className="page-main boards-page">
         <section className="panel boards-hub" aria-labelledby="boards-hub-heading">
-          <h2 id="boards-hub-heading">The board plugged in</h2>
-          {me ? <HubSummary me={me} latest={hubLatest} connected={connected} /> : null}
-          {!connected ? (
-            <>
-              <p className="helper">
-                Plug in the board you want to run the others from, then connect. It stays plugged in: it sends to the others by radio,
-                with no Wi-Fi network needed.
-              </p>
-              <button type="button" className="button button-primary boards-hub__connect" onClick={() => void connect()} disabled={status.kind === 'working'}>
-                Connect to it
+          <h2 id="boards-hub-heading">Your main screen</h2>
+          <p className="helper">
+            Your phone talks to one screen, your main screen, and it passes everything on to the others by radio.
+          </p>
+          {me ? <HubSummary me={me} latest={hubLatest} via={flash.monitoring ? 'usb' : wifiScreen ? wifiScreen.info.own : null} /> : null}
+          <ScreenWifiConnect shared disabled={status.kind === 'working'} />
+          {!connected && flash.usbAvailable ? (
+            <p className="helper">
+              Or plug it in to this computer with a USB cable, and{' '}
+              <button type="button" className="link-button" onClick={() => void connect()} disabled={status.kind === 'working'}>
+                connect over USB
               </button>
-            </>
-          ) : (
+              .
+            </p>
+          ) : null}
+          {connected ? (
             <div className="boards-hub__actions">
-              <button type="button" className="button button-file" onClick={() => void check()} disabled={!ready || anyJob || Boolean(adding)}>
-                Check the boards again
+              <button type="button" className="button button-primary" onClick={() => void check()} disabled={!ready || anyJob || Boolean(adding)}>
+                {me ? 'Check the boards again' : 'Show its boards'}
               </button>
             </div>
-          )}
+          ) : null}
           {hubOld ? (
             <p className="boards-note" role="note">
-              This board runs firmware {me!.version}; this site has {hubLatest}. Send anything to it over USB (on the Pictures page) to
-              update it first, then update the others from here.
+              Your main screen runs firmware {me!.version}; this site has {hubLatest}. Update it first, just below, then the others.
             </p>
           ) : null}
           <StatusLine status={status} />
         </section>
+
+        {me && hubOld ? (
+          <UpdatePanel
+            flash={flash}
+            title="Update your main screen"
+            intro={<p className="helper">Do this one first: it passes sends on to the others. What it shows stays on it.</p>}
+            board={me.board}
+            version={me.version}
+            name="your main screen"
+            wifiName={wifiScreen?.info.own ?? null}
+            onDone={() => void wait(6000).then(check)}
+          />
+        ) : null}
 
         {me?.role === 'child' ? (
           <section className="panel" aria-labelledby="boards-child-heading">
@@ -320,11 +346,6 @@ export default function BoardsPage() {
             <section className="panel boards-list" aria-labelledby="boards-list-heading">
               <div className="boards-list__head">
                 <h2 id="boards-list-heading">Boards it runs</h2>
-                {updatable.length > 1 ? (
-                  <button type="button" className="button button-file" onClick={() => void updateAll()} disabled={!ready || anyJob}>
-                    Update all ({updatable.length})
-                  </button>
-                ) : null}
               </div>
               {linked.children.length === 0 ? (
                 <p className="helper">None yet. Add one below.</p>
@@ -337,10 +358,9 @@ export default function BoardsPage() {
                       latest={child.board && isBoardId(child.board) ? versions[child.board] : undefined}
                       job={jobs[child.mac] ?? null}
                       disabled={!ready || Boolean(adding) || (anyJob && !jobs[child.mac])}
-                      hubOld={hubOld}
                       onRename={(name) => void rename(child, name)}
                       onRemove={() => void remove(child)}
-                      onUpdate={() => void update(child)}
+                      onUpdate={() => setWifiFor(child)}
                       onSendTo={() => sendTo(child)}
                       onDismiss={() => setJob(child.mac, null)}
                     />
@@ -352,9 +372,8 @@ export default function BoardsPage() {
             <section className="panel boards-add" aria-labelledby="boards-add-heading">
               <h2 id="boards-add-heading">Add a board</h2>
               <ol className="boards-add__steps">
-                <li>Put the Kybernetics firmware on it once over USB, from any page, like any screen.</li>
-                <li>Power it from any USB charger.</li>
-                <li>Click “Look for boards”, then hold it right next to the board plugged in, a few centimetres apart.</li>
+                <li>Switch it on. A new screen comes with the Kybernetics firmware already on it.</li>
+                <li>Click “Look for boards”, then hold it right next to your main screen, a few centimetres apart.</li>
               </ol>
               {adding ? (
                 <div className="boards-add__looking" aria-live="polite">
@@ -371,10 +390,12 @@ export default function BoardsPage() {
                   Look for boards
                 </button>
               )}
-              {!connected ? <p className="helper">Connect to the board plugged in first.</p> : null}
+              {!connected ? <p className="helper">Connect to your main screen first, at the top of this page.</p> : null}
             </section>
           </>
         )}
+
+        {me?.role === 'child' ? null : <SharedNetwork screen={wifiScreen} />}
 
         {flash.usbAvailable ? (
           <SerialPanel
@@ -393,13 +414,42 @@ export default function BoardsPage() {
             onStopWifi={flash.stopWifiLog}
           />
         ) : null}
+
+        {me?.role === 'child' ? null : (
+          <FallbackMethod>
+            <RadioFallback
+              connected={connected}
+              hubOld={hubOld}
+              boards={linked.children}
+              updatable={updatable}
+              versions={versions}
+              jobs={jobs}
+              busy={!ready || anyJob || Boolean(adding)}
+              onUpdate={(child) => void update(child)}
+              onUpdateAll={() => void updateAll()}
+              onDismiss={(mac) => setJob(mac, null)}
+            />
+          </FallbackMethod>
+        )}
+
+        {wifiFor ? (
+          <WifiUpdateDialog
+            onClose={() => setWifiFor(null)}
+            name={wifiFor.name}
+            board={wifiFor.board && isBoardId(wifiFor.board) ? wifiFor.board : null}
+            boardKnown={Boolean(wifiFor.board && isBoardId(wifiFor.board))}
+            version={wifiFor.version}
+            wifiName={ownWifiName(wifiFor.mac)}
+            onDone={() => setStatus({ kind: 'idle' })}
+          />
+        ) : null}
       </main>
       <Footer />
     </div>
   )
 }
 
-function HubSummary({ me, latest, connected }: { me: HubMe; latest: string | undefined; connected: boolean }) {
+function HubSummary({ me, latest, via }: { me: HubMe; latest: string | undefined; via: string | null }) {
   return (
     <dl className="boards-facts">
       <div>
@@ -415,7 +465,7 @@ function HubSummary({ me, latest, connected }: { me: HubMe; latest: string | und
       </div>
       <div>
         <dt>Connection</dt>
-        <dd>{connected ? 'Connected over USB' : 'Not connected: plug it in and connect'}</dd>
+        <dd>{via === 'usb' ? 'Connected over USB' : via ? `Connected over its Wi-Fi (${via})` : 'Not connected'}</dd>
       </div>
     </dl>
   )
@@ -445,7 +495,6 @@ function ChildRow({
   latest,
   job,
   disabled,
-  hubOld,
   onRename,
   onRemove,
   onUpdate,
@@ -456,7 +505,6 @@ function ChildRow({
   latest: string | undefined
   job: Job | null
   disabled: boolean
-  hubOld: boolean
   onRename: (name: string) => void
   onRemove: () => void
   onUpdate: () => void
@@ -469,6 +517,7 @@ function ChildRow({
   const nameId = useId()
   const old = Boolean(child.version && latest && olderVersion(child.version, latest))
   const working = Boolean(job && !job.error && !job.done)
+  const wifiReady = takesWifiUpdates(child.version)
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -521,7 +570,14 @@ function ChildRow({
         </div>
       </dl>
 
-      {job ? <JobLine job={job} onDismiss={onDismiss} /> : null}
+      {job && job.what !== 'update' ? <JobLine job={job} onDismiss={onDismiss} /> : null}
+      {job && job.what === 'update' && !job.error ? <p className="helper">Updating by radio: see the fallback method at the bottom of the page.</p> : null}
+      {old && !wifiReady ? (
+        <p className="boards-note" role="note">
+          {child.name} has firmware {child.version}, from before Wi-Fi updates ({WIFI_UPDATE_VERSION}). Update it once with a USB cable
+          (on the Update page), or by radio with the fallback method at the bottom of this page. After that it updates over Wi-Fi.
+        </p>
+      ) : null}
 
       {confirming ? (
         <div className="boards-child__confirm" role="group" aria-label={`Remove ${child.name}?`}>
@@ -547,9 +603,9 @@ function ChildRow({
           <button type="button" className="button button-file" onClick={onSendTo} disabled={disabled || working}>
             Send to it
           </button>
-          {old && child.on ? (
-            <button type="button" className="button button-file" onClick={onUpdate} disabled={disabled || working || hubOld}>
-              Update to {latest}
+          {old && wifiReady ? (
+            <button type="button" className="button button-primary boards-child__update" onClick={onUpdate} disabled={working}>
+              Update to {latest} over Wi-Fi
             </button>
           ) : null}
           <button
@@ -569,6 +625,222 @@ function ChildRow({
         </div>
       )}
     </li>
+  )
+}
+
+/**
+ * The fallback: your main screen passes the update on by radio. For boards from before Wi-Fi
+ * updates, or when Wi-Fi and USB don't work out.
+ */
+function RadioFallback({
+  connected,
+  hubOld,
+  boards,
+  updatable,
+  versions,
+  jobs,
+  busy,
+  onUpdate,
+  onUpdateAll,
+  onDismiss,
+}: {
+  connected: boolean
+  hubOld: boolean
+  boards: LinkedBoard[]
+  updatable: LinkedBoard[]
+  versions: Partial<Record<BoardId, string>>
+  jobs: Record<string, Job>
+  busy: boolean
+  onUpdate: (child: LinkedBoard) => void
+  onUpdateAll: () => void
+  onDismiss: (mac: string) => void
+}) {
+  // Boards that can take it now, and any still showing how their update went.
+  const rows = boards.filter((child) => updatable.includes(child) || jobs[child.mac]?.what === 'update')
+  const off = boards.filter((child) => !child.on && child.board && isBoardId(child.board) && child.version && versions[child.board] && olderVersion(child.version, versions[child.board]!))
+  return (
+    <>
+      <p>
+        Your main screen passes the update on by radio to a board it runs. It needs no Wi-Fi, but it’s slower, and the two boards
+        have to stay near each other until it’s done. Use it for boards from before Wi-Fi updates ({WIFI_UPDATE_VERSION}), or when
+        updating over Wi-Fi or with a cable didn’t work.
+      </p>
+      <ol className="update-list">
+        <li>Update your main screen first, if the top of this page says there’s a newer version.</li>
+        <li>Connect to it at the top of this page, and switch on the board you want to update.</li>
+        <li>Click “Update by radio” next to that board, below. Keep the two within a few metres of each other until it says it’s done. It restarts by itself.</li>
+      </ol>
+      {!connected ? (
+        <p className="helper">Connect to your main screen first, at the top of this page.</p>
+      ) : hubOld ? (
+        <p className="boards-note" role="note">
+          Update your main screen first (at the top of this page): it can only pass on an update it has itself.
+        </p>
+      ) : rows.length === 0 ? (
+        <p className="helper">{boards.length ? 'Every board that’s on is up to date.' : 'No boards added yet.'}</p>
+      ) : (
+        <ul className="boards-radio">
+          {rows.map((child) => {
+            const job = jobs[child.mac]?.what === 'update' ? jobs[child.mac]! : null
+            const latest = child.board && isBoardId(child.board) ? versions[child.board] : undefined
+            return (
+              <li key={child.mac} className="boards-radio__item">
+                <p>
+                  <strong>{child.name}</strong>: {child.version ?? '—'}
+                  {latest ? ` → ${latest}` : ''}
+                </p>
+                {job ? (
+                  <JobLine job={job} onDismiss={() => onDismiss(child.mac)} />
+                ) : (
+                  <button type="button" className="button button-file" onClick={() => onUpdate(child)} disabled={busy}>
+                    Update by radio
+                  </button>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      {connected && !hubOld && updatable.length > 1 ? (
+        <button type="button" className="button button-file" onClick={onUpdateAll} disabled={busy}>
+          Update all by radio ({updatable.length})
+        </button>
+      ) : null}
+      {off.length ? (
+        <p className="helper">
+          Not answering, so switch {off.length === 1 ? 'it' : 'them'} on to update: {off.map((child) => child.name).join(', ')}.
+        </p>
+      ) : null}
+    </>
+  )
+}
+
+type NetworkTask = { status: 'idle' } | { status: 'working'; text: string } | { status: 'done'; text: string } | { status: 'failed'; text: string }
+
+/**
+ * Every screen on one Wi-Fi network (a phone's hotspot or the home Wi-Fi), so a phone on that
+ * network reaches them without joining a screen's own Wi-Fi: Boards is the only place a screen
+ * joins another network. Each screen is told through its own Wi-Fi, one at a time, so the password
+ * never goes over the radio.
+ */
+function SharedNetwork({ screen }: { screen: ScreenWifi | null }) {
+  const [name, setName] = useState('')
+  const [password, setPassword] = useState('')
+  const [task, setTask] = useState<NetworkTask>({ status: 'idle' })
+  const info = screen?.info
+  const working = task.status === 'working'
+  const onOwnWifi = Boolean(screen && /^http:\/\/192\.168\.4\.1\//.test(screen.address))
+
+  async function save(event: FormEvent) {
+    event.preventDefault()
+    if (!screen) return
+    const problem = networkProblem(name, password)
+    if (problem) {
+      setTask({ status: 'failed', text: problem })
+      return
+    }
+    setTask({ status: 'working', text: `Telling ${screen.info.own} about ${name.trim()}…` })
+    try {
+      await screen.saveNetwork(name.trim(), password)
+      setPassword('')
+      // It joins once the answer is home; ask where it ended up.
+      for (let tries = 0; tries < 10; tries++) {
+        await wait(2000)
+        const now = await screen.refresh().catch(() => null)
+        if (now?.network === 'joined' && now.address) {
+          setTask({ status: 'done', text: `${now.own} joined ${now.networkName}. Its address there is ${now.address}.` })
+          return
+        }
+        if (now?.network === 'failed') break
+      }
+      setTask({
+        status: 'done',
+        text: `Saved on ${screen.info.own}. It joins ${name.trim()} whenever it’s in range. If your phone left the screen’s Wi-Fi, join it again to see its address here.`,
+      })
+    } catch (error) {
+      setTask({ status: 'failed', text: messageFor(error) })
+    }
+  }
+
+  async function forget() {
+    if (!screen) return
+    setTask({ status: 'working', text: `Telling ${screen.info.own} to forget ${screen.info.networkName}…` })
+    try {
+      await screen.saveNetwork('', '')
+      await screen.refresh().catch(() => null)
+      setTask({ status: 'done', text: `${screen.info.own} only makes its own Wi-Fi now.` })
+    } catch (error) {
+      setTask({ status: 'failed', text: messageFor(error) })
+    }
+  }
+
+  return (
+    <details className="panel boards-network">
+      <summary>
+        <h2>Put your screens on one Wi-Fi network</h2>
+        <span className="helper">Optional: keeps your phone on its hotspot or your home Wi-Fi while you use your screens.</span>
+      </summary>
+      <ol className="boards-add__steps">
+        <li>
+          Pick the network: your phone’s hotspot (on an iPhone, turn on Maximise Compatibility) or your home Wi-Fi. Screens use 2.4 GHz
+          only.
+        </li>
+        <li>
+          Join one screen’s own Wi-Fi, connect to it at the top of this page, and save the network below. Do this for every screen: each
+          one needs the password, and a password never goes over the radio.
+        </li>
+        <li>Put every screen on the same network, or none: screens on different networks can’t reach each other by radio.</li>
+        <li>
+          Switch your phone back to that network, then connect to your main screen at the top of this page with its address on the
+          network (“Screens on one Wi-Fi network”).
+        </li>
+      </ol>
+      {info ? (
+        <p className="helper">
+          {info.own}:{' '}
+          {info.network === 'none'
+            ? 'no network saved, only its own Wi-Fi.'
+            : info.network === 'joined'
+              ? `on ${info.networkName} at ${info.address}.`
+              : info.network === 'failed'
+                ? `can’t join ${info.networkName} right now. Check the network is on and the password is right.`
+                : `${info.networkName} saved; joins it when it’s in range.`}
+        </p>
+      ) : (
+        <p className="helper">Connect to a screen at the top of this page first.</p>
+      )}
+      {screen && onOwnWifi ? (
+        <form className="update-creds" onSubmit={(event) => void save(event)}>
+          <label className="update-field">
+            Wi-Fi network name
+            <input value={name} onChange={(event) => setName(event.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} disabled={working} />
+          </label>
+          <label className="update-field">
+            Wi-Fi password
+            <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="off" disabled={working} />
+          </label>
+          <div className="boards-child__actions">
+            <button type="submit" className="button button-primary" disabled={working || !name.trim()}>
+              Save on {screen.info.own}
+            </button>
+            {info && info.network !== 'none' ? (
+              <button type="button" className="button button-file" onClick={() => void forget()} disabled={working}>
+                Forget {info.networkName}
+              </button>
+            ) : null}
+          </div>
+        </form>
+      ) : screen ? (
+        <p className="helper">To change the network, join {screen.info.own}’s own Wi-Fi and connect to it there.</p>
+      ) : null}
+      {task.status === 'working' ? <StatusLine status={{ kind: 'working', text: task.text }} /> : null}
+      {task.status === 'done' ? (
+        <p className="update-ok" role="status">
+          {task.text}
+        </p>
+      ) : null}
+      {task.status === 'failed' ? <StatusLine status={{ kind: 'error', text: task.text }} /> : null}
+    </details>
   )
 }
 

@@ -1,0 +1,819 @@
+// See wifi_update.h.
+#include "wifi_update.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "board.h"
+#include "esp_app_desc.h"
+#include "esp_check.h"
+#include "esp_event.h"
+#include "esp_http_server.h"
+#include "esp_log.h"
+#include "esp_mac.h"
+#include "esp_netif.h"
+#include "esp_ota_ops.h"
+#include "esp_random.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "logbuf.h"
+#include "media.h"
+#include "network.h" // the player's name and version
+#include "nvs.h"
+#include "psa/crypto.h"
+#include "screen.h"
+#include "serial_cmd.h"
+#include "update_key.h"
+#include "wifi_update_core.h"
+#if CONFIG_ESPER_LINK
+#include "link.h"
+#endif
+
+static const char *TAG = "wifi";
+
+extern const char update_html_start[] asm("_binary_update_html_start");
+extern const char update_html_end[] asm("_binary_update_html_end");
+
+#define NVS_SPACE "wifiup"
+#define HOME_CHANNEL 1 // the radio link's (CHANNEL in link.c), when not on a network
+#define GUESTS_MAX 3
+#define TICK_MS 200
+#define RETRY_FIRST_US (10LL * 1000 * 1000)  // a network that turned the screen away is tried again after this,
+#define RETRY_MOST_US (300LL * 1000 * 1000)  // doubling each time up to this
+#define SAVED_JOIN_US (1500LL * 1000)        // after POST /network, the answer gets home before the channel moves
+#define SERIAL_STALL_US (3LL * 1000 * 1000)  // "link data" bytes over Wi-Fi that stop this long are dropped
+#define BODY_MAX 4096
+#define SIG_LEN 64 // ECDSA P-256: r and s
+
+static httpd_handle_t s_server;
+static TaskHandle_t s_task;
+static char s_own_name[16];                       // "ESPER-A1B2C3"
+static char s_hostname[16];                       // "esper-a1b2c3"
+static char s_own_password[WU_PASSWORD_LEN + 1];  // made once, kept in NVS
+static char s_ssid[33], s_password[65];           // the network saved for Boards
+
+static volatile wu_net_t s_net = WU_NET_NONE;
+static volatile wu_problem_t s_problem;
+static volatile int s_guests;
+static char s_address[16];             // on the network
+static volatile int64_t s_join_at_us;  // when to try the network (again); 0: not waiting to
+static int s_tries;
+static volatile bool s_go_home;        // off the network: back on the radio link's channel when free
+static volatile bool s_busy;           // an update or a picture arriving
+static volatile bool s_restart;
+static volatile int64_t s_serial_at_us; // the last POST /serial
+
+// ---- Settings ----
+
+static void load(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_SPACE, NVS_READWRITE, &h) != ESP_OK) {
+        // Without settings, a password for now: better than an open network.
+        uint8_t r[WU_PASSWORD_LEN];
+        esp_fill_random(r, sizeof(r));
+        wu_password(r, s_own_password);
+        return;
+    }
+    size_t n = sizeof(s_own_password);
+    if (nvs_get_str(h, "own_pw", s_own_password, &n) != ESP_OK || strlen(s_own_password) != WU_PASSWORD_LEN) {
+        uint8_t r[WU_PASSWORD_LEN];
+        esp_fill_random(r, sizeof(r));
+        wu_password(r, s_own_password);
+        nvs_set_str(h, "own_pw", s_own_password);
+        nvs_commit(h);
+    }
+    n = sizeof(s_ssid);
+    if (nvs_get_str(h, "ssid", s_ssid, &n) != ESP_OK) {
+        s_ssid[0] = '\0';
+    }
+    n = sizeof(s_password);
+    if (nvs_get_str(h, "password", s_password, &n) != ESP_OK) {
+        s_password[0] = '\0';
+    }
+    nvs_close(h);
+}
+
+static void save_network(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_SPACE, NVS_READWRITE, &h) != ESP_OK) {
+        ESP_LOGW(TAG, "can't save the network");
+        return;
+    }
+    if (s_ssid[0]) {
+        nvs_set_str(h, "ssid", s_ssid);
+        nvs_set_str(h, "password", s_password);
+    } else {
+        nvs_erase_key(h, "ssid");
+        nvs_erase_key(h, "password");
+    }
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+// ---- What the website reads ----
+
+static const char *problem_word(wu_problem_t p)
+{
+    return p == WU_PROBLEM_PASSWORD ? "password" : p == WU_PROBLEM_NOT_FOUND ? "not-found" : "no-answer";
+}
+
+static void say_network(void)
+{
+    switch (s_net) {
+    case WU_NET_NONE:
+        ESP_LOGI(TAG, "@network none");
+        break;
+    case WU_NET_JOINING:
+        ESP_LOGI(TAG, "@network joining %s", s_ssid);
+        break;
+    case WU_NET_JOINED:
+        ESP_LOGI(TAG, "@network joined %s", s_address);
+        break;
+    case WU_NET_FAILED:
+        ESP_LOGW(TAG, "@network failed %s", problem_word(s_problem));
+        break;
+    case WU_NET_PAUSED:
+        ESP_LOGI(TAG, "@network paused");
+        break;
+    }
+}
+
+// ---- The screen ----
+
+static void draw_text(const char *text, int y, int scale, uint16_t colour)
+{
+    uint16_t *band = malloc(BOARD_LCD_WIDTH * 7 * scale * sizeof(uint16_t));
+    if (band) {
+        wu_text_render(text, wu_fit_scale(text, scale, BOARD_LCD_WIDTH - 8), colour, WU_BLACK, band, BOARD_LCD_WIDTH);
+        screen_draw(0, y, BOARD_LCD_WIDTH, 7 * scale, band);
+        free(band);
+    }
+}
+
+static void draw_bar(uint32_t done, uint32_t total)
+{
+    int w = BOARD_LCD_WIDTH - 2 * WU_BAR_X;
+    int lit = total ? (int)((uint64_t)w * done / total) : 0;
+    screen_fill_rect(WU_BAR_X, WU_BAR_Y, w, WU_BAR_H, 0x4208); // dark grey track
+    if (lit > 0) {
+        screen_fill_rect(WU_BAR_X, WU_BAR_Y, lit, WU_BAR_H, WU_AMBER);
+    }
+}
+
+void wifi_update_draw_join(void)
+{
+    wu_line_t lines[4];
+    int n = wu_join_lines(s_own_name, s_own_password, BOARD_LCD_WIDTH, 16, lines, 4);
+    screen_fill_rect(0, 8, BOARD_LCD_WIDTH, 96, WU_BLACK);
+    for (int i = 0; i < n; i++) {
+        draw_text(lines[i].text, lines[i].y, lines[i].scale, lines[i].colour);
+    }
+}
+
+// ---- The radio ----
+
+static void join(void)
+{
+    wifi_config_t sta = {0};
+    strlcpy((char *)sta.sta.ssid, s_ssid, sizeof(sta.sta.ssid));
+    strlcpy((char *)sta.sta.password, s_password, sizeof(sta.sta.password));
+    s_join_at_us = 0;
+    s_problem = WU_PROBLEM_NONE;
+    s_address[0] = '\0';
+    esp_wifi_disconnect();
+    if (esp_wifi_set_config(WIFI_IF_STA, &sta) != ESP_OK || esp_wifi_connect() != ESP_OK) {
+        s_net = WU_NET_FAILED;
+        s_problem = WU_PROBLEM_NO_ANSWER;
+    } else {
+        s_net = WU_NET_JOINING;
+    }
+    say_network();
+}
+
+static void retry_later(void)
+{
+    int64_t wait = RETRY_FIRST_US << (s_tries < 5 ? s_tries : 5);
+    s_join_at_us = esp_timer_get_time() + (wait < RETRY_MOST_US ? wait : RETRY_MOST_US);
+    s_tries++;
+}
+
+static wu_problem_t problem_for(uint8_t reason)
+{
+    switch (reason) {
+    case WIFI_REASON_NO_AP_FOUND:
+    case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
+    case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD:
+    case WIFI_REASON_NO_AP_FOUND_IN_RSSI_THRESHOLD:
+        return WU_PROBLEM_NOT_FOUND;
+    case WIFI_REASON_AUTH_FAIL:
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_MIC_FAILURE:
+        return WU_PROBLEM_PASSWORD;
+    default:
+        return WU_PROBLEM_NO_ANSWER;
+    }
+}
+
+static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    if (base == WIFI_EVENT && id == WIFI_EVENT_AP_STACONNECTED) {
+        s_guests++;
+        // Someone came to the screen's own Wi-Fi: stay on its channel rather
+        // than hunt for the network, which would drop them.
+        if (s_net == WU_NET_JOINING || s_net == WU_NET_FAILED) {
+            s_net = WU_NET_PAUSED;
+            s_join_at_us = 0;
+            esp_wifi_disconnect();
+        }
+        ESP_LOGI(TAG, "@guests %d", s_guests);
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_STADISCONNECTED) {
+        if (s_guests > 0) {
+            s_guests--;
+        }
+        ESP_LOGI(TAG, "@guests %d", s_guests);
+        if (!s_guests && s_net == WU_NET_PAUSED) {
+            s_join_at_us = esp_timer_get_time() + RETRY_FIRST_US;
+        }
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        if (s_net != WU_NET_JOINING && s_net != WU_NET_JOINED) {
+            return;
+        }
+        const wifi_event_sta_disconnected_t *gone = data;
+        if (gone->reason == WIFI_REASON_ASSOC_LEAVE) {
+            return; // the screen let go itself, to join again or forget it
+        }
+        s_problem = problem_for(gone->reason);
+        s_net = WU_NET_FAILED;
+        s_address[0] = '\0';
+        s_go_home = true;
+        retry_later();
+        say_network();
+    } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        const ip_event_got_ip_t *got = data;
+        snprintf(s_address, sizeof(s_address), IPSTR, IP2STR(&got->ip_info.ip));
+        s_net = WU_NET_JOINED;
+        s_tries = 0;
+        s_go_home = false;
+        say_network();
+#if CONFIG_ESPER_LINK
+        // Where the website finds this screen on the network, through its hub.
+        char note[48];
+        snprintf(note, sizeof(note), "wifi: @network joined %s", s_address);
+        link_note(note);
+#endif
+    }
+}
+
+// ---- The web server ----
+
+static esp_err_t reply(httpd_req_t *req, const char *status, bool ok, const char *message)
+{
+    char json[200];
+    snprintf(json, sizeof(json), "{\"ok\":%s,\"message\":\"%s\"}", ok ? "true" : "false", message);
+    httpd_resp_set_status(req, status);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(req, json);
+}
+
+static esp_err_t page(httpd_req_t *req)
+{
+    httpd_resp_set_type(req, "text/html");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    // EMBED_TXTFILES adds a trailing NUL, which isn't part of the page.
+    return httpd_resp_send(req, update_html_start, update_html_end - update_html_start - 1);
+}
+
+// Copies `in` into a JSON string body (without the quotes).
+static void json_text(char *out, size_t size, const char *in)
+{
+    size_t o = 0;
+    for (; *in && o + 7 < size; in++) {
+        unsigned char c = (unsigned char)*in;
+        if (c == '"' || c == '\\') {
+            out[o++] = '\\';
+            out[o++] = (char)c;
+        } else if (c < 0x20) {
+            o += snprintf(out + o, size - o, "\\u%04x", c);
+        } else {
+            out[o++] = (char)c;
+        }
+    }
+    out[o] = '\0';
+}
+
+static esp_err_t info(httpd_req_t *req)
+{
+    static const char *const net[] = {"none", "joining", "joined", "failed", "paused"};
+    char ssid[70];
+    json_text(ssid, sizeof(ssid), s_ssid);
+    char json[400];
+    snprintf(json, sizeof(json),
+             "{\"firmware\":\"%s\",\"version\":\"%s\",\"board\":\"%s\",\"hostname\":\"%s\",\"own\":\"%s\","
+             "\"screen\":{\"width\":%d,\"height\":%d},\"capacity\":%lu,\"network\":\"%s\",\"networkName\":\"%s\","
+             "\"address\":\"%s\",\"signed\":true}",
+             ESPER_FIRMWARE_NAME, ESPER_FIRMWARE_VERSION, BOARD_ID, s_hostname, s_own_name, BOARD_LCD_WIDTH,
+             BOARD_LCD_HEIGHT, (unsigned long)media_capacity(), net[s_net], ssid, s_address);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    return httpd_resp_sendstr(req, json);
+}
+
+static esp_err_t log_text(httpd_req_t *req)
+{
+    char query[32], value[16];
+    uint32_t since = 0;
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK &&
+        httpd_query_key_value(query, "since", value, sizeof(value)) == ESP_OK) {
+        since = (uint32_t)strtoul(value, NULL, 10);
+    }
+    char *text = malloc(BODY_MAX);
+    if (!text) {
+        return httpd_resp_send_500(req);
+    }
+    uint32_t start = 0;
+    size_t n = logbuf_read(since, &start, text, BODY_MAX);
+    char start_hdr[12], next_hdr[12];
+    snprintf(start_hdr, sizeof(start_hdr), "%lu", (unsigned long)start);
+    snprintf(next_hdr, sizeof(next_hdr), "%lu", (unsigned long)(start + n));
+    httpd_resp_set_type(req, "text/plain; charset=utf-8");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    httpd_resp_set_hdr(req, "X-Log-Start", start_hdr);
+    httpd_resp_set_hdr(req, "X-Log-Next", next_hdr);
+    esp_err_t err = httpd_resp_send(req, text, n);
+    free(text);
+    return err;
+}
+
+// Reads the whole body (at most BODY_MAX bytes) into a new buffer, with a NUL after it.
+static char *read_body(httpd_req_t *req, size_t *len)
+{
+    if (req->content_len > BODY_MAX) {
+        return NULL;
+    }
+    char *body = malloc(req->content_len + 1);
+    size_t got = 0;
+    while (body && got < req->content_len) {
+        int n = httpd_req_recv(req, body + got, req->content_len - got);
+        if (n == HTTPD_SOCK_ERR_TIMEOUT) {
+            continue;
+        }
+        if (n <= 0) {
+            free(body);
+            return NULL;
+        }
+        got += (size_t)n;
+    }
+    if (body) {
+        body[got] = '\0';
+        *len = got;
+    }
+    return body;
+}
+
+static esp_err_t serial(httpd_req_t *req)
+{
+    size_t len = 0;
+    char *body = read_body(req, &len);
+    if (!body) {
+        return reply(req, "400 Bad Request", false, "The command didn't arrive.");
+    }
+    s_serial_at_us = esp_timer_get_time();
+    serial_cmd_wifi((const uint8_t *)body, len);
+    free(body);
+    return reply(req, "200 OK", true, "");
+}
+
+// Takes a whole upload in pieces: `piece` gets each, and false from it stops.
+static esp_err_t receive(httpd_req_t *req, uint32_t total, esp_err_t (*piece)(const uint8_t *, size_t, void *),
+                         void *ctx)
+{
+    uint8_t *buf = malloc(BODY_MAX);
+    if (!buf) {
+        return ESP_ERR_NO_MEM;
+    }
+    esp_err_t err = ESP_OK;
+    uint32_t got = 0, drawn = 0;
+    while (err == ESP_OK && got < total) {
+        int n = httpd_req_recv(req, (char *)buf, total - got < BODY_MAX ? total - got : BODY_MAX);
+        if (n == HTTPD_SOCK_ERR_TIMEOUT) {
+            continue;
+        }
+        if (n <= 0) {
+            err = ESP_FAIL;
+            break;
+        }
+        err = piece(buf, (size_t)n, ctx);
+        got += (uint32_t)n;
+        if (got - drawn >= total / 25 || got == total) {
+            draw_bar(got, total);
+            drawn = got;
+        }
+    }
+    free(buf);
+    return err;
+}
+
+static esp_err_t media_piece(const uint8_t *data, size_t n, void *ctx)
+{
+    return media_write(data, (uint32_t)n);
+}
+
+static esp_err_t media(httpd_req_t *req)
+{
+    uint32_t total = req->content_len;
+    if (total <= 4096 || total > media_capacity()) {
+        return reply(req, "413 Content Too Large", false, "That picture is too big for this screen.");
+    }
+    if (s_busy) {
+        return reply(req, "409 Conflict", false, "Something else is arriving. Try again in a moment.");
+    }
+    s_busy = true;
+    media_lock();
+    screen_fill(WU_BLACK);
+    esp_err_t err = media_write_begin(total);
+    if (err == ESP_OK) {
+        err = receive(req, total, media_piece, NULL);
+    }
+    if (err == ESP_OK) {
+        err = media_write_end();
+    } else {
+        media_write_abort();
+    }
+    media_unlock();
+    s_busy = false;
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "picture not saved: %s", esp_err_to_name(err));
+        return reply(req, "400 Bad Request", false,
+                     err == ESP_ERR_INVALID_CRC    ? "The picture arrived damaged. Try again."
+                     : err == ESP_ERR_INVALID_SIZE ? "That picture was made for a different screen."
+                                                   : "The screen couldn't save the picture.");
+    }
+    ESP_LOGI(TAG, "picture saved: %lu bytes", (unsigned long)total);
+    return reply(req, "200 OK", true, "Saved");
+}
+
+typedef struct {
+    esp_ota_handle_t ota;
+    psa_hash_operation_t hash;
+    uint32_t got, total;
+    int percent;
+} update_t;
+
+static esp_err_t update_piece(const uint8_t *data, size_t n, void *ctx)
+{
+    update_t *u = ctx;
+    u->got += (uint32_t)n;
+    int percent = (int)((uint64_t)u->got * 100 / u->total);
+    if (percent / 10 != u->percent / 10) {
+        ESP_LOGI(TAG, "@progress %d", percent);
+    }
+    u->percent = percent;
+    if (psa_hash_update(&u->hash, data, n) != PSA_SUCCESS) {
+        return ESP_FAIL;
+    }
+    return esp_ota_write(u->ota, data, n);
+}
+
+// True when `hash` was signed with the Kybernetics update key.
+static bool signed_by_us(const uint8_t hash[32], const uint8_t sig[SIG_LEN])
+{
+    psa_key_attributes_t attrs = PSA_KEY_ATTRIBUTES_INIT;
+    psa_set_key_type(&attrs, PSA_KEY_TYPE_ECC_PUBLIC_KEY(PSA_ECC_FAMILY_SECP_R1));
+    psa_set_key_bits(&attrs, 256);
+    psa_set_key_usage_flags(&attrs, PSA_KEY_USAGE_VERIFY_HASH);
+    psa_set_key_algorithm(&attrs, PSA_ALG_ECDSA(PSA_ALG_SHA_256));
+    psa_key_id_t key = 0;
+    if (psa_import_key(&attrs, UPDATE_KEY, sizeof(UPDATE_KEY), &key) != PSA_SUCCESS) {
+        return false;
+    }
+    bool ok = psa_verify_hash(key, PSA_ALG_ECDSA(PSA_ALG_SHA_256), hash, 32, sig, SIG_LEN) == PSA_SUCCESS;
+    psa_destroy_key(key);
+    return ok;
+}
+
+static esp_err_t refused(httpd_req_t *req, const char *status, const char *message, const char *why)
+{
+    ESP_LOGW(TAG, "@failed %s", why);
+    s_busy = false;
+    media_redraw(); // the picture again
+    return reply(req, status, false, message);
+}
+
+static esp_err_t update(httpd_req_t *req)
+{
+    char query[200], board[24] = "", sig_hex[2 * SIG_LEN + 1] = "";
+    uint8_t sig[SIG_LEN];
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+        httpd_query_key_value(query, "board", board, sizeof(board));
+        httpd_query_key_value(query, "sig", sig_hex, sizeof(sig_hex));
+    }
+    // Firmware for another board's wiring would leave this one's screen dark.
+    if (board[0] && strcmp(board, BOARD_ID) != 0) {
+        ESP_LOGW(TAG, "@failed other-board %s", board);
+        return reply(req, "409 Conflict", false, "That update is for a different board.");
+    }
+    if (!wu_hex_bytes(sig_hex, sig, SIG_LEN)) {
+        ESP_LOGW(TAG, "@failed unsigned");
+        return reply(req, "403 Forbidden", false, "That update isn't signed by Kybernetics.");
+    }
+    const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
+    if (!part) {
+        return reply(req, "500 Internal Server Error", false, "This screen has no room for an update.");
+    }
+    update_t u = {.hash = PSA_HASH_OPERATION_INIT, .total = req->content_len, .percent = -1};
+    if (u.total < 4096 || u.total > part->size) {
+        return reply(req, "413 Content Too Large", false, "That isn't an update for this screen.");
+    }
+    if (s_busy) {
+        return reply(req, "409 Conflict", false, "Something else is arriving. Try again in a moment.");
+    }
+    s_busy = true;
+    ESP_LOGI(TAG, "update arriving: %lu bytes", (unsigned long)u.total);
+    media_lock();
+    screen_fill(WU_BLACK);
+    draw_text("UPDATING", 120, 3, WU_WHITE);
+    draw_text("KEEP IT ON", 250, 2, WU_GREY);
+    media_unlock();
+
+    esp_err_t err = psa_hash_setup(&u.hash, PSA_ALG_SHA_256) == PSA_SUCCESS ? ESP_OK : ESP_FAIL;
+    if (err == ESP_OK) {
+        err = esp_ota_begin(part, OTA_WITH_SEQUENTIAL_WRITES, &u.ota);
+    }
+    if (err == ESP_OK) {
+        media_lock();
+        err = receive(req, u.total, update_piece, &u);
+        media_unlock();
+    }
+    uint8_t hash[32];
+    size_t hash_len = 0;
+    bool hashed = psa_hash_finish(&u.hash, hash, sizeof(hash), &hash_len) == PSA_SUCCESS && hash_len == 32;
+    if (err != ESP_OK) {
+        if (u.ota) {
+            esp_ota_abort(u.ota);
+        }
+        return refused(req, "400 Bad Request", "The update didn't all arrive. Try again.", "lost");
+    }
+    if (esp_ota_end(u.ota) != ESP_OK) {
+        return refused(req, "400 Bad Request", "The update arrived damaged. Try again.", "damaged");
+    }
+    if (!hashed || !signed_by_us(hash, sig)) {
+        return refused(req, "403 Forbidden", "That update isn't signed by Kybernetics.", "unsigned");
+    }
+    // Only the player: another program would lose the pictures and the way back here.
+    esp_app_desc_t desc;
+    if (esp_ota_get_partition_description(part, &desc) != ESP_OK ||
+        strcmp(desc.project_name, esp_app_get_description()->project_name) != 0) {
+        return refused(req, "400 Bad Request", "That isn't Kybernetics firmware.", "not-ours");
+    }
+    if (wu_version_older(desc.version, ESPER_FIRMWARE_VERSION)) {
+        return refused(req, "409 Conflict", "Your screen has a newer version already.", "older");
+    }
+    if (esp_ota_set_boot_partition(part) != ESP_OK) {
+        return refused(req, "500 Internal Server Error", "The screen couldn't keep the update.", "flash");
+    }
+    ESP_LOGI(TAG, "@updated %s", desc.version);
+    media_lock();
+    screen_fill(WU_BLACK);
+    draw_text("UPDATED", 120, 3, WU_WHITE);
+    draw_text("RESTARTING", 170, 2, WU_GREY);
+    media_unlock();
+    s_restart = true; // once this answer is home
+    return reply(req, "200 OK", true, "Updated. Your screen is restarting.");
+}
+
+// Saves `ssid` (empty: forgets) and joins it soon.
+static void set_network(const char *ssid, const char *password)
+{
+    strlcpy(s_ssid, ssid, sizeof(s_ssid));
+    strlcpy(s_password, password, sizeof(s_password));
+    save_network();
+    s_tries = 0;
+    if (s_ssid[0]) {
+        ESP_LOGI(TAG, "@saved %s", s_ssid);
+        // Join it once the answer is home: joining moves the screen's Wi-Fi to the network's channel.
+        s_net = WU_NET_JOINING;
+        s_join_at_us = esp_timer_get_time() + SAVED_JOIN_US;
+    } else {
+        ESP_LOGI(TAG, "@forgot");
+        s_net = WU_NET_NONE;
+        s_join_at_us = 0;
+        s_address[0] = '\0';
+        esp_wifi_disconnect();
+        s_go_home = true;
+    }
+}
+
+static esp_err_t network(httpd_req_t *req)
+{
+    size_t len = 0;
+    char *body = read_body(req, &len);
+    char ssid[33], password[65];
+    bool ok = body && len < 400 && wu_form_value(body, "ssid", ssid, sizeof(ssid));
+    if (!body || !wu_form_value(body, "password", password, sizeof(password))) {
+        password[0] = '\0';
+    }
+    if (body) {
+        memset(body, 0, len);
+        free(body);
+    }
+    if (ok && ssid[0] && !wu_network_ok(ssid, password)) {
+        ok = false;
+    }
+    if (!ok) {
+        memset(password, 0, sizeof(password));
+        return reply(req, "400 Bad Request", false, "Check the Wi-Fi network's name and password.");
+    }
+    set_network(ssid, password);
+    memset(password, 0, sizeof(password));
+    return reply(req, "202 Accepted", true, ssid[0] ? "Saved. Your screen is joining the network." : "Forgotten.");
+}
+
+static esp_err_t server_start(void)
+{
+    httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+    config.stack_size = 6144;
+    config.recv_wait_timeout = 15;
+    config.lru_purge_enable = true;
+    config.max_uri_handlers = 8;
+    ESP_RETURN_ON_ERROR(httpd_start(&s_server, &config), TAG, "web server");
+    const httpd_uri_t routes[] = {
+        {.uri = "/", .method = HTTP_GET, .handler = page},
+        {.uri = "/info", .method = HTTP_GET, .handler = info},
+        {.uri = "/log", .method = HTTP_GET, .handler = log_text},
+        {.uri = "/serial", .method = HTTP_POST, .handler = serial},
+        {.uri = "/media", .method = HTTP_POST, .handler = media},
+        {.uri = "/update", .method = HTTP_POST, .handler = update},
+        {.uri = "/network", .method = HTTP_POST, .handler = network},
+    };
+    for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
+        httpd_register_uri_handler(s_server, &routes[i]);
+    }
+    return ESP_OK;
+}
+
+// ---- The task ----
+
+static void task(void *arg)
+{
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(TICK_MS));
+        int64_t now = esp_timer_get_time();
+        if (s_restart) {
+            vTaskDelay(pdMS_TO_TICKS(1500)); // the answer gets home first
+            esp_restart();
+        }
+        if (s_serial_at_us && now - s_serial_at_us > SERIAL_STALL_US) {
+            s_serial_at_us = 0;
+            serial_cmd_wifi_stalled();
+        }
+        if (s_busy) {
+            continue;
+        }
+        // Off the network: back on the radio link's channel, once no phone would be dropped.
+        if (s_go_home && !s_guests && s_net != WU_NET_JOINING && s_net != WU_NET_JOINED) {
+            s_go_home = esp_wifi_set_channel(HOME_CHANNEL, WIFI_SECOND_CHAN_NONE) != ESP_OK;
+        }
+        if (s_join_at_us && now >= s_join_at_us && s_ssid[0]) {
+            if (s_guests && s_net != WU_NET_JOINING) {
+                // A phone is on the screen's own Wi-Fi: hunting would drop it.
+                s_net = WU_NET_PAUSED;
+                s_join_at_us = 0;
+                say_network();
+            } else {
+                join();
+                if (s_net == WU_NET_FAILED) {
+                    retry_later();
+                }
+            }
+        }
+    }
+}
+
+// ---- Commands ----
+
+static bool word(const char **text, const char *w)
+{
+    size_t n = strlen(w);
+    if (strncmp(*text, w, n) != 0 || ((*text)[n] != ' ' && (*text)[n] != '\0')) {
+        return false;
+    }
+    *text += n;
+    while (**text == ' ') {
+        (*text)++;
+    }
+    return true;
+}
+
+void wifi_update_serial_line(const char *line, bool usb)
+{
+    const char *rest = line + 4; // after "wifi"
+    if (*rest == '?') {
+        if (usb) {
+            ESP_LOGI(TAG, "@own %s %s", s_own_name, s_own_password);
+        } else {
+            ESP_LOGI(TAG, "@own %s", s_own_name);
+        }
+        say_network();
+        return;
+    }
+    while (*rest == ' ') {
+        rest++;
+    }
+    if (word(&rest, "network")) {
+        char ssid[33], password[65];
+        if (!wu_form_value(rest, "ssid", ssid, sizeof(ssid)) ||
+            !wu_form_value(rest, "password", password, sizeof(password)) || !ssid[0] ||
+            !wu_network_ok(ssid, password)) {
+            ESP_LOGW(TAG, "@failed network-details");
+            return;
+        }
+        set_network(ssid, password);
+        memset(password, 0, sizeof(password));
+    } else if (word(&rest, "forget")) {
+        set_network("", "");
+    }
+}
+
+// ---- Starting ----
+
+esp_err_t wifi_update_init(void)
+{
+    uint8_t mac[6];
+    esp_read_mac(mac, ESP_MAC_WIFI_STA);
+    snprintf(s_own_name, sizeof(s_own_name), "ESPER-%02X%02X%02X", mac[3], mac[4], mac[5]);
+    snprintf(s_hostname, sizeof(s_hostname), "esper-%02x%02x%02x", mac[3], mac[4], mac[5]);
+    load();
+    logbuf_start(); // so the website can read the log over Wi-Fi (GET /log)
+    ESP_RETURN_ON_ERROR(esp_netif_init(), TAG, "network");
+    esp_err_t err = esp_event_loop_create_default();
+    ESP_RETURN_ON_FALSE(err == ESP_OK || err == ESP_ERR_INVALID_STATE, err, TAG, "event loop");
+    esp_netif_t *sta = esp_netif_create_default_wifi_sta();
+    if (sta) {
+        esp_netif_set_hostname(sta, s_hostname);
+    }
+    esp_netif_create_default_wifi_ap(); // 192.168.4.1, handing out addresses to whoever joins
+    esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL);
+    esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL);
+    return ESP_OK;
+}
+
+// Without the radio link, nothing has started Wi-Fi yet.
+static esp_err_t radio_ready(void)
+{
+    wifi_mode_t mode;
+    if (esp_wifi_get_mode(&mode) == ESP_OK) {
+        return ESP_OK;
+    }
+    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+    ESP_RETURN_ON_ERROR(esp_wifi_init(&cfg), TAG, "Wi-Fi");
+    ESP_RETURN_ON_ERROR(esp_wifi_set_storage(WIFI_STORAGE_RAM), TAG, "Wi-Fi storage");
+    ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), TAG, "Wi-Fi mode");
+    ESP_RETURN_ON_ERROR(esp_wifi_start(), TAG, "Wi-Fi start");
+    esp_wifi_set_ps(WIFI_PS_NONE);
+#ifdef BOARD_RADIO_MAX_TX_QDBM
+    esp_wifi_set_max_tx_power(BOARD_RADIO_MAX_TX_QDBM);
+#endif
+    return esp_wifi_set_channel(HOME_CHANNEL, WIFI_SECOND_CHAN_NONE);
+}
+
+void wifi_update_start(void)
+{
+    if (radio_ready() != ESP_OK || psa_crypto_init() != PSA_SUCCESS) {
+        ESP_LOGW(TAG, "Wi-Fi didn't start: use USB");
+        return;
+    }
+    wifi_config_t ap = {
+        .ap = {
+            .channel = HOME_CHANNEL, // the radio link's, so it keeps working
+            .max_connection = GUESTS_MAX,
+            .authmode = WIFI_AUTH_WPA2_PSK,
+        },
+    };
+    ap.ap.ssid_len = strlcpy((char *)ap.ap.ssid, s_own_name, sizeof(ap.ap.ssid));
+    strlcpy((char *)ap.ap.password, s_own_password, sizeof(ap.ap.password));
+    if (esp_wifi_set_mode(WIFI_MODE_APSTA) != ESP_OK || esp_wifi_set_config(WIFI_IF_AP, &ap) != ESP_OK) {
+        ESP_LOGW(TAG, "the screen's own Wi-Fi didn't start: use USB");
+        esp_wifi_set_mode(WIFI_MODE_STA);
+        return;
+    }
+    if (server_start() != ESP_OK) {
+        ESP_LOGW(TAG, "web server didn't start");
+    }
+    if (xTaskCreate(task, "wifi", 3072, NULL, 4, &s_task) != pdPASS) {
+        ESP_LOGW(TAG, "no memory for the Wi-Fi task");
+    }
+    ESP_LOGI(TAG, "own Wi-Fi %s at http://192.168.4.1/%s%s", s_own_name, s_ssid[0] ? "; network " : "", s_ssid);
+    if (UPDATE_KEY_IS_TEST) {
+        ESP_LOGW(TAG, "built with the test update key: make your own (firmware/tools/make_update_key.sh)");
+    }
+    if (s_ssid[0]) {
+        s_join_at_us = esp_timer_get_time();
+    }
+}

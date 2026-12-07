@@ -12,9 +12,11 @@
 //                  clock's minutes ahead of UTC, for the digital clock
 //   link ...       several screens run from this one (link.h)
 //   near ...       proximity between paired boards (near.h)
+//   wifi ...       the screen's Wi-Fi (wifi_update.h)
 // The answers are log lines ("shots: count N", "shots: drink beer, turn 0, place flat").
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 #include "esp_err.h"
 
@@ -24,6 +26,13 @@ esp_err_t serial_cmd_start(void);
 
 void serial_cmd_feed(uint8_t byte);
 
-// Runs one command line as if it came over USB (a linked board's hub sends
-// them over the radio). Never a "link" command.
+// Runs one command line from this board's hub, sent over the radio. Never a
+// "link" command, nor Wi-Fi details beyond "wifi?".
 void serial_cmd_run(const char *line);
+
+// Bytes from the screen's own page over Wi-Fi (POST /serial), read just as
+// USB's are, "link data" bytes included.
+void serial_cmd_wifi(const uint8_t *data, size_t len);
+
+// Wi-Fi's "link data" bytes stopped coming part way: give up on them.
+void serial_cmd_wifi_stalled(void);

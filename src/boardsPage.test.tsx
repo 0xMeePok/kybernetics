@@ -12,6 +12,8 @@ import { BAR, DOOR, FakeHub, HUB } from './link/fakeHub.ts'
 import { resetLinked, setLinked, setSendTarget } from './link/linked.ts'
 import { parseShots } from './shots/shotsCore.ts'
 import { MEDIA_HEADER_BYTES } from './flashLayout.ts'
+import { fakeScreenWifi } from './flash/fakeScreenWifi.ts'
+import { setScreenWifi } from './flash/screenWifi.ts'
 
 const PORT = { getInfo: () => ({ usbVendorId: 0x1a86 }) } as unknown as SerialPort
 
@@ -68,6 +70,12 @@ function fakeDriver(): FlashDriver {
 
 /** Set before the page opens the link: how the pretend hub starts out. */
 let hubSetup: Partial<FakeHub>
+/** The firmware this site has, for every board. */
+let siteVersion: string
+/** The player in that firmware: one byte, and its SHA-256. */
+const PLAYER = new Uint8Array([0])
+const PLAYER_SHA256 = '6e340b9cffb37a989ca544e6bb780a2c78901d3fb33738768511a30617afa01d'
+const SIGNATURE = 'ab'.repeat(64)
 
 beforeEach(() => {
   document.body.innerHTML = ''
@@ -82,20 +90,23 @@ beforeEach(() => {
   restarts = 0
   hubs = []
   hubSetup = {}
+  siteVersion = '1.9.0'
   setFlashDriver(fakeDriver())
-  // The site's firmware is 1.9.0 for both boards.
+  // The site's firmware is `siteVersion` for both boards.
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string) => {
+      if (url.endsWith('.bin')) return new Response(PLAYER)
       const board = url.includes('devkit-38') ? 'devkit-38' : 'devkit-30'
       return new Response(
-        JSON.stringify({ name: 'ESPER player', version: '1.9.0', board, mediaOffset: 0x1d0000, builds: [{ chipFamily: 'ESP32', parts: [{ path: 'esper_player.bin', offset: 65536, size: 1, sha256: '' }] }] }),
+        JSON.stringify({ name: 'ESPER player', version: siteVersion, board, mediaOffset: 0x1d0000, builds: [{ chipFamily: 'ESP32', parts: [{ path: 'esper_player.bin', offset: 65536, size: 1, sha256: PLAYER_SHA256, signature: SIGNATURE }] }] }),
       )
     }),
   )
 })
 
 afterEach(() => {
+  setScreenWifi(null)
   if (root) {
     act(() => root?.unmount())
     root = null
@@ -152,7 +163,7 @@ describe('Boards page', () => {
   it('connects to the board plugged in and lists the boards it runs', async () => {
     await mount('/boards')
     expect(document.querySelectorAll('.boards-child')).toHaveLength(0)
-    await click(button('Connect to it'))
+    await click(button('connect over USB'))
     expect(opened).toBe(1)
     // Once to see it's up, once to list what it knows, then it asks each board how it is.
     expect(hub.lines.slice(0, 3)).toEqual(['link ?', 'link ?', 'link ping'])
@@ -170,7 +181,7 @@ describe('Boards page', () => {
     await mount('/boards')
     vi.useFakeTimers({ toFake: ['setTimeout'] })
     await act(async () => {
-      button('Connect to it').click()
+      button('connect over USB').click()
     })
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000)
@@ -182,7 +193,7 @@ describe('Boards page', () => {
 
   it('renames a board and removes one after asking', async () => {
     await mount('/boards')
-    await click(button('Connect to it'))
+    await click(button('connect over USB'))
     await click(button('Rename', row('Bar left')))
     const field = document.querySelector<HTMLInputElement>('.boards-child__rename input')!
     expect(field.value).toBe('Bar left')
@@ -203,7 +214,7 @@ describe('Boards page', () => {
 
   it('looks for boards and lists each one that joins', async () => {
     await mount('/boards')
-    await click(button('Connect to it'))
+    await click(button('connect over USB'))
     await click(button('Look for boards'))
     expect(hub.lines).toContain('link add')
     expect(document.querySelector('.boards-add__looking')?.textContent).toMatch(/Looking for boards… \d+ s left/)
@@ -216,29 +227,84 @@ describe('Boards page', () => {
     expect(document.querySelector('.boards-add__looking')).toBeNull()
   })
 
-  it('updates an older board by radio: the hub copies its own firmware', async () => {
+  it('updates a board from before Wi-Fi updates by radio, from the fallback at the end: the hub copies its own firmware', async () => {
     hubSetup = { children: [{ mac: BAR, name: 'Bar left', board: 'devkit-30', on: true, version: '1.8.1' }] }
     await mount('/boards')
-    await click(button('Connect to it'))
+    await click(button('connect over USB'))
     const bar = row('Bar left')
     expect(bar.textContent).toContain('1.8.1 (1.9.0 available)')
+    // Too old for Wi-Fi: the row says how, and offers no Wi-Fi button.
+    expect(bar.textContent).toContain('from before Wi-Fi updates')
+    expect([...bar.querySelectorAll('button')].some((item) => item.textContent?.includes('Wi-Fi'))).toBe(false)
+    // The radio link is only in the fallback, last on the page.
+    const fallback = document.querySelector<HTMLDetailsElement>('details.update-fallback')!
+    expect(fallback.querySelector('summary')!.textContent).toContain('Fallback method: update by radio link')
+    expect(document.querySelector('main')!.lastElementChild).toBe(fallback)
     vi.useFakeTimers({ toFake: ['setTimeout'] })
-    await act(async () => {
-      button('Update to 1.9.0', bar).click()
-    })
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(7000)
-    })
-    vi.useRealTimers()
+    try {
+      await act(async () => {
+        button('Update by radio', fallback).click()
+      })
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(7000)
+      })
+    } finally {
+      vi.useRealTimers()
+    }
     await settle()
     expect(hub.lines).toContain(`link update ${BAR}`)
     expect(row('Bar left').textContent).not.toContain('available')
   })
 
+  it('updates a board over its own Wi-Fi: download, join it, send, with its Wi-Fi name in the guide', async () => {
+    siteVersion = '1.25.0'
+    hubSetup = { version: '1.25.0', children: [{ mac: BAR, name: 'Bar left', board: 'devkit-30', on: true, version: '1.24.0' }] }
+    await mount('/boards')
+    await click(button('connect over USB'))
+    expect(row('Bar left').textContent).toContain('1.24.0 (1.25.0 available)')
+    await click(button('Update to 1.25.0 over Wi-Fi', row('Bar left')))
+    const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+    expect(dialog.querySelector('h2')!.textContent).toBe('Get the update')
+    // The board isn't asked: it said which it is. No update mode, no buttons on the screen.
+    expect(dialog.querySelector('select')).toBeNull()
+    await click(button('Download the update', dialog))
+    expect(dialog.textContent).toContain('Update 1.25.0 is ready on this device.')
+    await click(button('Next', dialog))
+    expect(dialog.querySelector('h2')!.textContent).toBe('Join Bar left’s Wi-Fi')
+    expect(dialog.textContent).toContain('ESPER-AABBCC')
+    expect(dialog.textContent).not.toMatch(/BOOT|update mode/i)
+    expect(button('Next', dialog).disabled).toBe(true)
+    // The phone joins it and connects (the popup, stood in for here).
+    let fake: ReturnType<typeof fakeScreenWifi> | undefined
+    await act(async () => {
+      fake = fakeScreenWifi({ own: 'ESPER-AABBCC', version: '1.24.0' })
+    })
+    expect(dialog.textContent).toContain('Connected to ESPER-AABBCC')
+    await click(button('Next', dialog))
+    await click(button('Send update', dialog))
+    expect(fake!.updates).toHaveLength(1)
+    expect(fake!.updates[0]!.signature).toBe(SIGNATURE)
+    expect(fake!.updates[0]!.board).toBe('devkit-30')
+    expect(dialog.textContent).toContain('Updated to 1.25.0')
+    // No radio here: it's all in the fallback.
+    expect(dialog.textContent).not.toContain('radio')
+  })
+
+  it('runs the boards over the main screen’s own Wi-Fi, with no cable', async () => {
+    await mount('/boards')
+    const fake = await act(async () => fakeScreenWifi({ own: 'ESPER-AABBCC' }))
+    // The hub's lines go over Wi-Fi instead of USB.
+    fake.screen.port = () => hub
+    await click(button('Show its boards'))
+    expect(row('Bar left').textContent).toContain('Strong signal (-41 dBm)')
+    expect(document.querySelector('.boards-hub')?.textContent).toContain('Connected over its Wi-Fi (ESPER-AABBCC)')
+    expect(opened).toBe(0)
+  })
+
   it('makes a board that belongs to another hub leave it', async () => {
     hubSetup = { role: 'child' }
     await mount('/boards')
-    await click(button('Connect to it'))
+    await click(button('connect over USB'))
     expect(document.body.textContent).toContain('This board takes what Bar hub sends it')
     await click(button('Leave Bar hub'))
     expect(hub.lines).toContain('link leave')

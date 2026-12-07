@@ -165,6 +165,7 @@ export default function PicturesPage({ page = 'pictures' }: { page?: 'pictures' 
               onDismiss={flash.dismiss}
               onSubmitWifi={(ssid, password) => void flash.submitWifi(ssid, password)}
               onSkipWifi={flash.skipWifi}
+              ownWifi={flash.ownWifi}
             />
             {flash.usbAvailable || flash.device ? (
               <SerialPanel

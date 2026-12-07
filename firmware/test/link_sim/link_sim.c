@@ -35,6 +35,7 @@
 #include "esp_log.h"
 #include "esp_now.h"
 #include "esp_ota_ops.h"
+#include "network.h" // the player's version
 #include "esp_random.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -344,6 +345,19 @@ esp_err_t esp_ota_end(esp_ota_handle_t handle)
         return ESP_ERR_OTA_VALIDATE_FAILED;
     }
     say("SIM ota %u bytes crc %08x", (unsigned)s_ota_len, (unsigned)media_crc32(0, s_ota, s_ota_len));
+    return ESP_OK;
+}
+
+// Every firmware the sim gets is the player, at the version it runs.
+const esp_app_desc_t *esp_app_get_description(void)
+{
+    static const esp_app_desc_t desc = {.version = ESPER_FIRMWARE_VERSION, .project_name = "esper_player"};
+    return &desc;
+}
+
+esp_err_t esp_ota_get_partition_description(const esp_partition_t *part, esp_app_desc_t *out)
+{
+    *out = *esp_app_get_description();
     return ESP_OK;
 }
 

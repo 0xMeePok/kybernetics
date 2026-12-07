@@ -1,6 +1,6 @@
 {
   "name": "ESPER player",
-  "version": "1.23.0",
+  "version": "1.24.0",
   "screen": "1.9",
   "board": "c3-mini",
   "mediaOffset": 1900544,
@@ -12,8 +12,8 @@
         {
           "path": "bootloader.bin",
           "offset": 0,
-          "size": 21296,
-          "sha256": "2a47488e2a5732b8ff394f7b3abd836792de8fc38fbfc25d18cc0444d862ee9d"
+          "size": 20192,
+          "sha256": "4d4067974788199dfb6cdf6b745333181abffc70d8a6f25c037b48a8b5fe1100"
         },
         {
           "path": "partition-table.bin",
@@ -30,8 +30,9 @@
         {
           "path": "esper_player.bin",
           "offset": 65536,
-          "size": 827920,
-          "sha256": "36b246454efb7f7ebc6c4badf0d9e4640a7733d355f7de57ffae83eeca6d3c05"
+          "size": 850544,
+          "sha256": "b6eb7c8887732bbbeea2cadf0d910b9f9f4214bf94a2990510eb37b4662a747f",
+          "signature": "b6a2ebab1ad101ac71179f1f668d5a62a6efcff61fe4d97e2f11b0fecdb2164b9fc54a6d8a68b18fef5b4cc7cae12db5b9935f55da0a6949feaadb5e2d442cbb"
         }
       ]
     }

@@ -49,8 +49,8 @@ esp_err_t wifi_update_init(void);
 // Call once the radio link is running.
 void wifi_update_start(void);
 
-// Draws the screen's Wi-Fi name and password over the test card, for a new
-// screen nothing was sent to yet. Call with the media lock held.
+// Draws the screen's Wi-Fi name and password over the test card, and a QR
+// code a phone's camera joins it with, for a new screen nothing was sent to yet. Call with the media lock held.
 void wifi_update_draw_join(void);
 
 // A "wifi ..." line. `usb`: it came over the cable, so the password may be told.

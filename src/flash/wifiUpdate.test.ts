@@ -9,6 +9,7 @@ import { createHash, generateKeyPairSync, verify } from 'node:crypto'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { encode } from 'uqr'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { networkProblem, parseOwnWifi, screenWifiAddress } from './screenWifi.ts'
 import { loadPlayer, ownWifiName, takesWifiUpdates, WIFI_UPDATE_VERSION } from './wifiUpdate.ts'
@@ -54,10 +55,20 @@ function joinCard(name: string, password: string): Line[] {
 describe.skipIf(!hasCompiler)('the card a new screen shows', () => {
   it('shows its own Wi-Fi and password, big enough to read', () => {
     const lines = joinCard('ESPER-A1B2C3', '482177305512')
-    expect(lines.map((line) => line.text)).toEqual(['JOIN WI-FI', 'ESPER-A1B2C3', 'PASSWORD', '482177305512'])
+    expect(lines.map((line) => line.text)).toEqual(['JOIN WI-FI', 'ESPER-A1B2C3', 'PASSWORD', '482177305512', 'SCAN TO JOIN'])
     expect(lines.every((line) => line.scale === 2)).toBe(true)
     // Top to bottom, without overlapping (each line is 7 dots of `scale` pixels).
     for (let i = 1; i < lines.length; i++) expect(lines[i]!.y).toBeGreaterThanOrEqual(lines[i - 1]!.y + 7 * lines[i - 1]!.scale)
+  })
+
+  it('leaves room for the QR code between the password and “scan to join”, on the 320-pixel screen', () => {
+    const lines = joinCard('ESPER-A1B2C3', '482177305512')
+    const top = 16
+    const qrTop = top + 90 // WU_JOIN_QR_Y
+    const qrBottom = qrTop + 148 // WU_QR_PIXELS: 37 modules of 4 pixels, its light border included
+    expect(lines[3]!.y + 7 * lines[3]!.scale).toBeLessThanOrEqual(qrTop)
+    expect(lines[4]!.y).toBeGreaterThanOrEqual(qrBottom)
+    expect(lines[4]!.y + 7 * lines[4]!.scale).toBeLessThanOrEqual(320)
   })
 
   it('centres its words', () => {
@@ -71,6 +82,49 @@ describe.skipIf(!hasCompiler)('the card a new screen shows', () => {
   it('shrinks what doesn’t fit', () => {
     expect(Number(ask('fit ESPER-A1B2C3|2|162')[0])).toBe(2)
     expect(Number(ask('fit ESPER-A1B2C3 AND MORE|2|162')[0])).toBe(1)
+  })
+})
+
+/** The screen's QR code as rows of 0 and 1, and the mask it used. */
+function screenQr(text: string, mask = -1): { mask: number; rows: string[] } {
+  const [used, rows] = ask(`qr ${mask}|${text}`)[0]!.split(' ')
+  return { mask: Number(used), rows: rows ? rows.split('/') : [] }
+}
+
+/** The same from uqr (a port of Project Nayuki's generator, which the screen's follows). */
+function referenceQr(text: string, mask = -1): { mask: number; rows: string[] } {
+  const qr = encode(text, { ecc: 'L', minVersion: 3, maxVersion: 3, boostEcc: false, border: 0, maskPattern: mask })
+  return { mask: qr.maskPattern, rows: qr.data.map((row) => row.map((dark) => (dark ? '1' : '0')).join('')) }
+}
+
+describe.skipIf(!hasCompiler)('the QR code a new screen shows', () => {
+  const details = 'WIFI:T:WPA;S:ESPER-A1B2C3;P:482177305512;;'
+
+  it('says how to join its Wi-Fi, as phones’ cameras read it', () => {
+    expect(ask('wifiqr ESPER-A1B2C3|482177305512')[0]).toBe(details)
+    expect(ask('wifiqr My;Net|pa:ss,wo\\rd"')[0]).toBe('WIFI:T:WPA;S:My\\;Net;P:pa\\:ss\\,wo\\\\rd\\";;')
+  })
+
+  it('draws every module as the reference does, with each mask', () => {
+    for (let mask = 0; mask < 8; mask++) {
+      const screen = screenQr(details, mask)
+      expect(screen.mask).toBe(mask)
+      expect(screen.rows).toHaveLength(29)
+      expect(screen.rows).toEqual(referenceQr(details, mask).rows)
+    }
+  })
+
+  it('picks the mask the reference picks', () => {
+    // Texts uqr also writes in byte mode (it writes "A" or digits alone in a shorter mode; the screen never does).
+    const texts = [details, 'WIFI:T:WPA;S:ESPER-000000;P:000000000000;;', 'WIFI:T:WPA;S:ESPER-FFFFFF;P:999999999999;;', 'hello world', 'x']
+    for (const text of texts) {
+      expect(screenQr(text)).toEqual(referenceQr(text))
+    }
+  })
+
+  it('refuses what doesn’t fit version 3', () => {
+    expect(screenQr('x'.repeat(53)).rows).toHaveLength(29)
+    expect(screenQr('x'.repeat(54)).mask).toBe(-1)
   })
 })
 

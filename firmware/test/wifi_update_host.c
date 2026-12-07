@@ -13,6 +13,9 @@
 //   fit TEXT|MOST|WIDTH   -> the scale it's drawn at
 //   render TEXT|SCALE|W   -> "LIT LEFT RIGHT": dots drawn, and the first and
 //                            last columns with any
+//   qr MASK|TEXT          -> "MASK ROWS": the mask used (-1: too long) and the
+//                            QR code's rows of 0 and 1, joined by "/"
+//   wifiqr NAME|PASSWORD  -> what a phone's camera reads to join, or "-"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -127,6 +130,22 @@ int main(void)
             printf("%d\n", split(rest, p, 3) == 3 ? wu_fit_scale(p[0], atoi(p[1]), atoi(p[2])) : 0);
         } else if (strncmp(line, "render ", 7) == 0) {
             render(rest);
+        } else if (strncmp(line, "qr ", 3) == 0) {
+            char *p[2];
+            static uint8_t modules[WU_QR_SIZE * WU_QR_SIZE];
+            int mask = split(rest, p, 2) == 2 ? wu_qr(p[1], atoi(p[0]), modules) : -1;
+            printf("%d", mask);
+            for (int y = 0; mask >= 0 && y < WU_QR_SIZE; y++) {
+                putchar(y ? '/' : ' ');
+                for (int x = 0; x < WU_QR_SIZE; x++) {
+                    putchar('0' + modules[y * WU_QR_SIZE + x]);
+                }
+            }
+            puts("");
+        } else if (strncmp(line, "wifiqr ", 7) == 0) {
+            char *p[2];
+            char out[128];
+            puts(split(rest, p, 2) == 2 && wu_wifi_qr_text(p[0], p[1], out, sizeof(out)) ? out : "-");
         } else {
             puts("?");
         }

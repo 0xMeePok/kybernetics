@@ -221,7 +221,7 @@ function flashText() {
 }
 
 describe('put it on my screen (ASH-19)', () => {
-  // Wi-Fi is off for now (features.ts); these keep its sends and set-up working for when it's back.
+  // The older home-network mode is off (VITE_WIFI, features.ts); these keep its sends and set-up working.
   beforeEach(() => {
     vi.stubEnv('VITE_WIFI', 'true')
   })

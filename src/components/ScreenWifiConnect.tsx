@@ -5,8 +5,8 @@ import './flash-panel.css'
 const CONNECT_COPY = {
   heading: 'Connect to your screen',
   steps: [
-    'On your phone, open Settings, then Wi-Fi.',
-    'Pick your screen’s Wi-Fi: its name starts with ESPER-. Type its password. Both are on the card in the box, and on the screen itself until you send it something.',
+    'Point your phone’s camera at the QR code on your screen and tap to join its Wi-Fi.',
+    'No QR code on the screen? It goes once you send something. Open Settings, then Wi-Fi, pick the network whose name starts with ESPER- and type its password. Both are on the card in the box.',
     'If your phone says the network has no internet, choose to stay connected.',
     'Come back here and tap Connect. A tab from your screen opens: leave it open, and come back to this one.',
   ],

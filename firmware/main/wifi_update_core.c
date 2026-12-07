@@ -155,7 +155,303 @@ int wu_join_lines(const char *name, const char *password, int width, int top, wu
     n = add(out, n, max, top + 20, 2, WU_WHITE, name, width);
     n = add(out, n, max, top + 46, 2, WU_GREY, "PASSWORD", width);
     n = add(out, n, max, top + 66, 2, WU_AMBER, password, width);
+    n = add(out, n, max, top + WU_JOIN_QR_Y + WU_QR_PIXELS + 8, 2, WU_GREY, "SCAN TO JOIN", width);
     return n;
+}
+
+// ---- QR code (after Project Nayuki's QR Code generator, MIT licence) ----
+
+#define QR_DATA_BYTES 55 // version 3-L: 70 codewords in one block, 15 of them error correction
+#define QR_ECC_BYTES 15
+
+static uint8_t gf_mul(uint8_t x, uint8_t y)
+{
+    int z = 0;
+    for (int i = 7; i >= 0; i--) {
+        z = (z << 1) ^ ((z >> 7) * 0x11D);
+        z ^= ((y >> i) & 1) * x;
+    }
+    return (uint8_t)z;
+}
+
+// The Reed-Solomon error correction bytes for `data`.
+static void qr_ecc(const uint8_t *data, int n, uint8_t ecc[QR_ECC_BYTES])
+{
+    uint8_t divisor[QR_ECC_BYTES] = {0};
+    divisor[QR_ECC_BYTES - 1] = 1;
+    uint8_t root = 1;
+    for (int i = 0; i < QR_ECC_BYTES; i++) {
+        for (int j = 0; j < QR_ECC_BYTES; j++) {
+            divisor[j] = gf_mul(divisor[j], root);
+            if (j + 1 < QR_ECC_BYTES) {
+                divisor[j] ^= divisor[j + 1];
+            }
+        }
+        root = gf_mul(root, 0x02);
+    }
+    memset(ecc, 0, QR_ECC_BYTES);
+    for (int i = 0; i < n; i++) {
+        uint8_t factor = data[i] ^ ecc[0];
+        memmove(ecc, ecc + 1, QR_ECC_BYTES - 1);
+        ecc[QR_ECC_BYTES - 1] = 0;
+        for (int j = 0; j < QR_ECC_BYTES; j++) {
+            ecc[j] ^= gf_mul(divisor[j], factor);
+        }
+    }
+}
+
+typedef struct {
+    uint8_t dark[WU_QR_SIZE][WU_QR_SIZE];     // [y][x]
+    uint8_t function[WU_QR_SIZE][WU_QR_SIZE]; // finder, timing, alignment and format modules
+} qr_t;
+
+static void qr_set(qr_t *qr, int x, int y, bool dark)
+{
+    qr->dark[y][x] = dark;
+    qr->function[y][x] = 1;
+}
+
+static void qr_format(qr_t *qr, int mask)
+{
+    int data = (1 << 3) | mask; // error correction L is 01
+    int rem = data;
+    for (int i = 0; i < 10; i++) {
+        rem = (rem << 1) ^ ((rem >> 9) * 0x537);
+    }
+    int bits = ((data << 10) | rem) ^ 0x5412;
+    const int n = WU_QR_SIZE;
+    for (int i = 0; i <= 5; i++) {
+        qr_set(qr, 8, i, (bits >> i) & 1);
+    }
+    qr_set(qr, 8, 7, (bits >> 6) & 1);
+    qr_set(qr, 8, 8, (bits >> 7) & 1);
+    qr_set(qr, 7, 8, (bits >> 8) & 1);
+    for (int i = 9; i < 15; i++) {
+        qr_set(qr, 14 - i, 8, (bits >> i) & 1);
+    }
+    for (int i = 0; i < 8; i++) {
+        qr_set(qr, n - 1 - i, 8, (bits >> i) & 1);
+    }
+    for (int i = 8; i < 15; i++) {
+        qr_set(qr, 8, n - 15 + i, (bits >> i) & 1);
+    }
+    qr_set(qr, 8, n - 8, true);
+}
+
+static void qr_finder(qr_t *qr, int cx, int cy)
+{
+    for (int dy = -4; dy <= 4; dy++) {
+        for (int dx = -4; dx <= 4; dx++) {
+            int x = cx + dx, y = cy + dy;
+            int dist = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
+            if (x >= 0 && x < WU_QR_SIZE && y >= 0 && y < WU_QR_SIZE) {
+                qr_set(qr, x, y, dist != 2 && dist != 4);
+            }
+        }
+    }
+}
+
+static bool qr_masked(int mask, int x, int y)
+{
+    switch (mask) {
+    case 0: return (x + y) % 2 == 0;
+    case 1: return y % 2 == 0;
+    case 2: return x % 3 == 0;
+    case 3: return (x + y) % 3 == 0;
+    case 4: return (x / 3 + y / 2) % 2 == 0;
+    case 5: return x * y % 2 + x * y % 3 == 0;
+    case 6: return (x * y % 2 + x * y % 3) % 2 == 0;
+    default: return ((x + y) % 2 + x * y % 3) % 2 == 0;
+    }
+}
+
+static void qr_mask(qr_t *qr, int mask)
+{
+    for (int y = 0; y < WU_QR_SIZE; y++) {
+        for (int x = 0; x < WU_QR_SIZE; x++) {
+            if (!qr->function[y][x] && qr_masked(mask, x, y)) {
+                qr->dark[y][x] ^= 1;
+            }
+        }
+    }
+}
+
+// The finder-like-pattern part of the score: a run history of 7 runs.
+static void qr_history_add(int run, int history[7])
+{
+    if (history[0] == 0) {
+        run += WU_QR_SIZE; // the light border before the first run
+    }
+    memmove(history + 1, history, 6 * sizeof(int));
+    history[0] = run;
+}
+
+static int qr_history_count(const int h[7])
+{
+    int n = h[1];
+    bool core = n > 0 && h[2] == n && h[3] == n * 3 && h[4] == n && h[5] == n;
+    return (core && h[0] >= n * 4 && h[6] >= n) + (core && h[6] >= n * 4 && h[0] >= n);
+}
+
+static int qr_history_end(bool dark, int run, int history[7])
+{
+    if (dark) {
+        qr_history_add(run, history);
+        run = 0;
+    }
+    qr_history_add(run + WU_QR_SIZE, history);
+    return qr_history_count(history);
+}
+
+// How bad a mask looks to a camera, as the QR standard scores it: lower is better.
+static long qr_penalty(const qr_t *qr)
+{
+    const int n = WU_QR_SIZE;
+    long score = 0;
+    for (int pass = 0; pass < 2; pass++) { // rows, then columns
+        for (int a = 0; a < n; a++) {
+            bool colour = false;
+            int run = 0, history[7] = {0};
+            for (int b = 0; b < n; b++) {
+                bool dark = pass == 0 ? qr->dark[a][b] : qr->dark[b][a];
+                if (dark == colour) {
+                    run++;
+                    if (run == 5) {
+                        score += 3;
+                    } else if (run > 5) {
+                        score++;
+                    }
+                } else {
+                    qr_history_add(run, history);
+                    if (!colour) {
+                        score += qr_history_count(history) * 40;
+                    }
+                    colour = dark;
+                    run = 1;
+                }
+            }
+            score += qr_history_end(colour, run, history) * 40;
+        }
+    }
+    int dark = 0;
+    for (int y = 0; y < n; y++) {
+        for (int x = 0; x < n; x++) {
+            dark += qr->dark[y][x];
+            if (y + 1 < n && x + 1 < n) {
+                uint8_t c = qr->dark[y][x];
+                if (c == qr->dark[y][x + 1] && c == qr->dark[y + 1][x] && c == qr->dark[y + 1][x + 1]) {
+                    score += 3;
+                }
+            }
+        }
+    }
+    int total = n * n;
+    score += ((abs(dark * 20 - total * 10) + total - 1) / total - 1) * 10;
+    return score;
+}
+
+int wu_qr(const char *text, int mask, uint8_t modules[WU_QR_SIZE * WU_QR_SIZE])
+{
+    size_t len = strlen(text);
+    if (len > WU_QR_MAX_TEXT || mask < -1 || mask > 7) {
+        return -1;
+    }
+    // The data: byte mode (0100), an 8-bit count, the bytes, up to 4 zero
+    // bits, then the pad bytes 0xEC and 0x11 in turn.
+    uint8_t code[QR_DATA_BYTES + QR_ECC_BYTES] = {0};
+    int bit = 0;
+#define PUT(value, count)                                                     \
+    for (int i_ = (count) - 1; i_ >= 0; i_--, bit++) {                        \
+        code[bit >> 3] |= (uint8_t)((((value) >> i_) & 1) << (7 - (bit & 7))); \
+    }
+    PUT(0x4, 4);
+    PUT((int)len, 8);
+    for (size_t i = 0; i < len; i++) {
+        PUT((uint8_t)text[i], 8);
+    }
+#undef PUT
+    bit += 4; // the terminator, which always fits here
+    int used = (bit + 7) / 8;
+    for (int i = used; i < QR_DATA_BYTES; i++) {
+        code[i] = (i - used) % 2 == 0 ? 0xEC : 0x11;
+    }
+    qr_ecc(code, QR_DATA_BYTES, code + QR_DATA_BYTES);
+
+    static qr_t qr; // about 1.7 KB: kept off the stack
+    memset(&qr, 0, sizeof(qr));
+    const int n = WU_QR_SIZE;
+    for (int i = 0; i < n; i++) {
+        qr_set(&qr, 6, i, i % 2 == 0);
+        qr_set(&qr, i, 6, i % 2 == 0);
+    }
+    qr_finder(&qr, 3, 3);
+    qr_finder(&qr, n - 4, 3);
+    qr_finder(&qr, 3, n - 4);
+    for (int dy = -2; dy <= 2; dy++) { // version 3's one alignment pattern, at (22, 22)
+        for (int dx = -2; dx <= 2; dx++) {
+            qr_set(&qr, 22 + dx, 22 + dy, (abs(dx) > abs(dy) ? abs(dx) : abs(dy)) != 1);
+        }
+    }
+    qr_format(&qr, 0); // marks the format modules; drawn for real below
+
+    // The codewords, zigzagging up and down two columns at a time from the right.
+    int i = 0, total = (int)sizeof(code) * 8;
+    for (int right = n - 1; right >= 1; right -= 2) {
+        if (right == 6) {
+            right = 5;
+        }
+        for (int vert = 0; vert < n; vert++) {
+            for (int j = 0; j < 2; j++) {
+                int x = right - j;
+                bool upward = ((right + 1) & 2) == 0;
+                int y = upward ? n - 1 - vert : vert;
+                if (!qr.function[y][x] && i < total) {
+                    qr.dark[y][x] = (code[i >> 3] >> (7 - (i & 7))) & 1;
+                    i++;
+                }
+            }
+        }
+    }
+
+    if (mask < 0) {
+        long best = 0;
+        for (int m = 0; m < 8; m++) {
+            qr_mask(&qr, m);
+            qr_format(&qr, m);
+            long score = qr_penalty(&qr);
+            if (mask < 0 || score < best) {
+                mask = m;
+                best = score;
+            }
+            qr_mask(&qr, m); // undoes it
+        }
+    }
+    qr_mask(&qr, mask);
+    qr_format(&qr, mask);
+    for (int y = 0; y < n; y++) {
+        memcpy(modules + y * n, qr.dark[y], n);
+    }
+    return mask;
+}
+
+bool wu_wifi_qr_text(const char *name, const char *password, char *out, size_t size)
+{
+    size_t at = 0;
+    const char *parts[] = {"WIFI:T:WPA;S:", name, ";P:", password, ";;"};
+    for (int p = 0; p < 5; p++) {
+        for (const char *c = parts[p]; *c; c++) {
+            bool escape = (p == 1 || p == 3) && strchr("\\;,:\"", *c);
+            if (at + escape + 1 >= size) {
+                return false;
+            }
+            if (escape) {
+                out[at++] = '\\';
+            }
+            out[at++] = *c;
+        }
+    }
+    out[at] = '\0';
+    return true;
 }
 
 // ---- Details ----

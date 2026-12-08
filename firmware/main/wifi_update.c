@@ -20,6 +20,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "logbuf.h"
+#include "lwip/sockets.h"
 #include "media.h"
 #include "network.h" // the player's name and version
 #include "nvs.h"
@@ -59,6 +60,7 @@ static volatile wu_net_t s_net = WU_NET_NONE;
 static volatile wu_problem_t s_problem;
 static volatile int s_guests;
 static char s_address[16];             // on the network
+static esp_netif_t *s_ap_netif;        // its own Wi-Fi
 static volatile int64_t s_join_at_us;  // when to try the network (again); 0: not waiting to
 static int s_tries;
 static volatile bool s_go_home;        // off the network: back on the radio link's channel when free
@@ -300,8 +302,34 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 
 // ---- The web server ----
 
+// Lets another screen's page on the same network call this one (Boards: the
+// website talks to every screen through one screen's page). Only private
+// network addresses: never a website on the internet.
+static void cors(httpd_req_t *req)
+{
+    static char origin[48]; // the server answers one request at a time; kept until the reply goes
+    if (httpd_req_get_hdr_value_str(req, "Origin", origin, sizeof(origin)) != ESP_OK || !wu_private_origin(origin)) {
+        return;
+    }
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", origin);
+    httpd_resp_set_hdr(req, "Access-Control-Expose-Headers", "X-Log-Start, X-Log-Next");
+    httpd_resp_set_hdr(req, "Vary", "Origin");
+}
+
+// The browser's question before a cross-screen POST.
+static esp_err_t preflight(httpd_req_t *req)
+{
+    cors(req);
+    httpd_resp_set_status(req, "204 No Content");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Methods", "GET, POST");
+    httpd_resp_set_hdr(req, "Access-Control-Allow-Headers", "Content-Type");
+    httpd_resp_set_hdr(req, "Access-Control-Max-Age", "600");
+    return httpd_resp_send(req, NULL, 0);
+}
+
 static esp_err_t reply(httpd_req_t *req, const char *status, bool ok, const char *message)
 {
+    cors(req);
     char json[200];
     snprintf(json, sizeof(json), "{\"ok\":%s,\"message\":\"%s\"}", ok ? "true" : "false", message);
     httpd_resp_set_status(req, status);
@@ -336,18 +364,38 @@ static void json_text(char *out, size_t size, const char *in)
     out[o] = '\0';
 }
 
+// True when the request came over the screen's own Wi-Fi: whoever is on it
+// already has its password. Never true over a shared network.
+static bool from_own_wifi(httpd_req_t *req)
+{
+    struct sockaddr_in peer;
+    socklen_t size = sizeof(peer);
+    esp_netif_ip_info_t ap;
+    if (!s_ap_netif || getpeername(httpd_req_to_sockfd(req), (struct sockaddr *)&peer, &size) != 0 ||
+        peer.sin_family != AF_INET || esp_netif_get_ip_info(s_ap_netif, &ap) != ESP_OK) {
+        return false;
+    }
+    return (peer.sin_addr.s_addr & ap.netmask.addr) == (ap.ip.addr & ap.netmask.addr);
+}
+
 static esp_err_t info(httpd_req_t *req)
 {
     static const char *const net[] = {"none", "joining", "joined", "failed", "paused"};
     char ssid[70];
     json_text(ssid, sizeof(ssid), s_ssid);
-    char json[400];
+    // Its own Wi-Fi's password, to a phone on that Wi-Fi only, so the website can keep it.
+    char password[32] = "";
+    if (from_own_wifi(req)) {
+        snprintf(password, sizeof(password), ",\"password\":\"%s\"", s_own_password);
+    }
+    char json[448];
     snprintf(json, sizeof(json),
-             "{\"firmware\":\"%s\",\"version\":\"%s\",\"board\":\"%s\",\"hostname\":\"%s\",\"own\":\"%s\","
+             "{\"firmware\":\"%s\",\"version\":\"%s\",\"board\":\"%s\",\"hostname\":\"%s\",\"own\":\"%s\"%s,"
              "\"screen\":{\"width\":%d,\"height\":%d},\"capacity\":%lu,\"network\":\"%s\",\"networkName\":\"%s\","
              "\"address\":\"%s\",\"signed\":true}",
-             ESPER_FIRMWARE_NAME, ESPER_FIRMWARE_VERSION, BOARD_ID, s_hostname, s_own_name, BOARD_LCD_WIDTH,
+             ESPER_FIRMWARE_NAME, ESPER_FIRMWARE_VERSION, BOARD_ID, s_hostname, s_own_name, password, BOARD_LCD_WIDTH,
              BOARD_LCD_HEIGHT, (unsigned long)media_capacity(), net[s_net], ssid, s_address);
+    cors(req);
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     return httpd_resp_sendstr(req, json);
@@ -370,6 +418,7 @@ static esp_err_t log_text(httpd_req_t *req)
     char start_hdr[12], next_hdr[12];
     snprintf(start_hdr, sizeof(start_hdr), "%lu", (unsigned long)start);
     snprintf(next_hdr, sizeof(next_hdr), "%lu", (unsigned long)(start + n));
+    cors(req);
     httpd_resp_set_type(req, "text/plain; charset=utf-8");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
     httpd_resp_set_hdr(req, "X-Log-Start", start_hdr);
@@ -669,7 +718,8 @@ static esp_err_t server_start(void)
     config.stack_size = 6144;
     config.recv_wait_timeout = 15;
     config.lru_purge_enable = true;
-    config.max_uri_handlers = 8;
+    config.max_uri_handlers = 9;
+    config.uri_match_fn = httpd_uri_match_wildcard; // for OPTIONS on every address
     ESP_RETURN_ON_ERROR(httpd_start(&s_server, &config), TAG, "web server");
     const httpd_uri_t routes[] = {
         {.uri = "/", .method = HTTP_GET, .handler = page},
@@ -679,6 +729,7 @@ static esp_err_t server_start(void)
         {.uri = "/media", .method = HTTP_POST, .handler = media},
         {.uri = "/update", .method = HTTP_POST, .handler = update},
         {.uri = "/network", .method = HTTP_POST, .handler = network},
+        {.uri = "/*", .method = HTTP_OPTIONS, .handler = preflight},
     };
     for (size_t i = 0; i < sizeof(routes) / sizeof(routes[0]); i++) {
         httpd_register_uri_handler(s_server, &routes[i]);
@@ -786,7 +837,7 @@ esp_err_t wifi_update_init(void)
     if (sta) {
         esp_netif_set_hostname(sta, s_hostname);
     }
-    esp_netif_create_default_wifi_ap(); // 192.168.4.1, handing out addresses to whoever joins
+    s_ap_netif = esp_netif_create_default_wifi_ap(); // 192.168.4.1, handing out addresses to whoever joins
     esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL);
     esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL);
     return ESP_OK;

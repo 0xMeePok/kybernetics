@@ -1,0 +1,90 @@
+/* The Wi-Fi page: each screen's own Wi-Fi, with a QR code to join it again. */
+
+.page-main.wifi-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.wifi-page > .panel {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 720px;
+  min-height: 0;
+  color: var(--color-ink);
+}
+
+.wifi-page p {
+  margin: 0;
+}
+
+.wifi-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.wifi-card {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+  padding: 12px;
+  border: var(--line) solid var(--color-line);
+}
+
+/* Big enough for a camera across the room; white quiet zone in either theme. */
+.wifi-qr {
+  flex: none;
+  width: 168px;
+  height: 168px;
+}
+
+.wifi-card__details {
+  display: flex;
+  flex: 1 1 220px;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wifi-card__name {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.wifi-card__facts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+}
+
+.wifi-card__facts dt {
+  font-size: 13px;
+  opacity: 0.7;
+}
+
+.wifi-card__facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.wifi-card__facts code {
+  font-size: 16px;
+  letter-spacing: 0.04em;
+}
+
+.wifi-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

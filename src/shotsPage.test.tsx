@@ -211,9 +211,9 @@ describe('Shots page', () => {
     // Nothing stands on a table or a cup any more.
     expect(document.body.textContent).not.toMatch(/standing up|on your cup/i)
     expect(options.every((option) => option.querySelector('canvas.placement-option__art'))).toBe(true)
-    // Nothing about a tilt switch any more: only the gyro board.
+    // Nothing about a tilt switch, nor how to wire the gyro board.
     expect(document.body.textContent).not.toMatch(/tilt switch/i)
-    expect(document.body.textContent).toContain('The gyro board')
+    expect(document.body.textContent).not.toContain('The gyro board')
   })
 
   it('changes the count on a connected screen, and follows the tips it counts', async () => {

@@ -12,7 +12,8 @@ import { olderVersion } from './firmware.ts'
  * call for it, with postMessage. The page stays open while the phone uses the screen.
  *
  * For Boards, screens can also be on one Wi-Fi network together; then the page opens at a screen's
- * address on that network instead.
+ * address on that network instead, and the same page reaches every other screen there too (`peer`):
+ * screens answer each other's pages on a private network (firmware/main/update.html).
  */
 
 /** The screen's address on its own Wi-Fi. */
@@ -29,6 +30,8 @@ export type ScreenInfo = {
   hostname: string
   /** Its own Wi-Fi's name, "ESPER-A1B2C3". */
   own: string
+  /** Its own Wi-Fi's password: only to a phone on that Wi-Fi (player 1.25.0 and newer). */
+  password?: string
   /** The network it was told to join, for Boards. */
   network: 'none' | 'joining' | 'joined' | 'failed' | 'paused'
   networkName: string
@@ -57,6 +60,18 @@ export const WIFI_MESSAGES: Record<ScreenWifiProblem, string> = {
   'other-board': 'That update is for a different board.',
 }
 
+const EMPTY_INFO: ScreenInfo = {
+  firmware: '',
+  version: '',
+  board: '',
+  hostname: '',
+  own: '',
+  network: 'none',
+  networkName: '',
+  address: '',
+  capacity: 0,
+}
+
 type Reply = { status: number; text: string; logStart: string | null; logNext: string | null }
 
 type FromScreen =
@@ -65,17 +80,24 @@ type FromScreen =
   | { source: 'esper'; type: 'progress'; id: number; sent: number; total: number }
 
 const WINDOW_NAME = 'esper-screen'
+/** Call ids, shared by every connection through one page so their replies never mix. */
+let nextId = 1
 const BODY_MAX = 4096
 const LOG_EVERY_MS = 150
 const LOG_MISSES = 6
 
-/** A screen reached over Wi-Fi through its own page, in a window this page opened. */
+/**
+ * A screen reached over Wi-Fi through its own page, in a window this page opened, or (`target`)
+ * another screen on the same network, reached through that page.
+ */
 export class ScreenWifi {
   readonly address: string
   info: ScreenInfo
+  /** "http://172.20.10.4" for another screen through this page; null for the page's own screen. */
+  readonly target: string | null
   private readonly popup: Window
   private readonly origin: string
-  private nextId = 1
+  private readonly peers = new Map<string, ScreenWifi>()
   private readonly waiting = new Map<number, { resolve: (reply: Reply) => void; progress?: (fraction: number) => void }>()
   private readonly lineListeners = new Set<(line: string) => void>()
   private serialChain: Promise<unknown> = Promise.resolve()
@@ -96,12 +118,38 @@ export class ScreenWifi {
     }
   }
 
-  constructor(popup: Window, origin: string, info: ScreenInfo, address: string) {
+  constructor(popup: Window, origin: string, info: ScreenInfo, address: string, target: string | null = null) {
     this.popup = popup
     this.origin = origin
     this.info = info
     this.address = address
+    this.target = target
     window.addEventListener('message', this.onMessage)
+  }
+
+  /** Another screen on the same network, at `ip` ("172.20.10.4"), through this one's page (Boards). */
+  peer(ip: string): ScreenWifi {
+    const target = `http://${ip}`
+    let other = this.peers.get(target)
+    if (!other) {
+      const info: ScreenInfo = { ...EMPTY_INFO, network: 'joined', address: ip }
+      other = new ScreenWifi(this.popup, this.origin, info, `${target}/`, target)
+      this.peers.set(target, other)
+    }
+    return other
+  }
+
+  /** Asks the screen about itself; false if it didn't answer. */
+  async check(): Promise<boolean> {
+    const reply = await this.call('GET', '/info').catch(() => null)
+    if (!reply || reply.status !== 200) return false
+    try {
+      this.info = { ...this.info, ...(JSON.parse(reply.text) as Partial<ScreenInfo>) }
+    } catch {
+      return false
+    }
+    if (!this.target) changed()
+    return true
   }
 
   get closed(): boolean {
@@ -111,14 +159,14 @@ export class ScreenWifi {
   /** One call to the screen, made by its page. Status 0: it didn't reach the screen. */
   call(method: 'GET' | 'POST', path: string, body?: Uint8Array | string, type?: string, onProgress?: (fraction: number) => void) {
     if (this.popup.closed) return Promise.reject(new ScreenWifiError('closed'))
-    const id = this.nextId++
+    const id = nextId++
     return new Promise<Reply>((resolve) => {
       this.waiting.set(id, { resolve, progress: onProgress })
       let data: ArrayBuffer | string | undefined
       if (body instanceof Uint8Array) data = body.slice().buffer
       else data = body
       this.popup.postMessage(
-        { source: 'esper-site', type: 'call', id, method, path, body: data, contentType: type },
+        { source: 'esper-site', type: 'call', id, method, path, body: data, contentType: type, target: this.target ?? undefined },
         this.origin,
         data instanceof ArrayBuffer ? [data] : [],
       )
@@ -218,22 +266,13 @@ export class ScreenWifi {
     await this.post('/network', body, 'application/x-www-form-urlencoded')
   }
 
-  /** Reads what the screen says about itself again. */
+  /** Reads what the screen says about itself again (keeping what it said before if it doesn't answer). */
   async refresh(): Promise<ScreenInfo> {
-    const reply = await this.call('GET', '/info')
-    if (reply.status === 200) {
-      try {
-        this.info = { ...this.info, ...(JSON.parse(reply.text) as Partial<ScreenInfo>) }
-        rememberAddress(this)
-        changed()
-      } catch {
-        // Kept what it said before.
-      }
-    }
+    await this.check()
     return this.info
   }
 
-  /** The lines and commands, for the hub on the Boards and Proximity pages. */
+  /** The lines and commands, for the Proximity page. */
   port(): HubPort {
     return {
       sendLine: (text) => this.sendLine(text),
@@ -247,6 +286,9 @@ export class ScreenWifi {
     this.lineListeners.clear()
     for (const waiter of this.waiting.values()) waiter.resolve({ status: 0, text: '', logStart: null, logNext: null })
     this.waiting.clear()
+    for (const other of this.peers.values()) other.close()
+    this.peers.clear()
+    if (this.target) return // the page belongs to another screen's connection
     try {
       this.popup.postMessage({ source: 'esper-site', type: 'done' }, this.origin)
     } catch {
@@ -337,7 +379,7 @@ export function currentScreenWifi(): ScreenWifi | null {
 }
 
 /** Connects to the screen at `address` (its own Wi-Fi by default). Call straight from a click. */
-export async function connectScreenWifi(address = OWN_WIFI_ADDRESS): Promise<ScreenWifi | null> {
+export async function connectScreenWifi(address = OWN_WIFI_ADDRESS, timeoutMs?: number): Promise<ScreenWifi | null> {
   if (connecting) return null
   connecting = true
   lastError = null
@@ -345,8 +387,7 @@ export async function connectScreenWifi(address = OWN_WIFI_ADDRESS): Promise<Scr
   current = null
   changed()
   try {
-    current = await openScreenWifi(address)
-    rememberAddress(current)
+    current = await openScreenWifi(address, timeoutMs)
     if (!watch) {
       watch = setInterval(() => {
         if (current?.closed) {
@@ -396,26 +437,27 @@ export function useScreenWifi(): ScreenWifiState {
   return state
 }
 
-// ---- Screens' addresses on a shared network (Boards) ----
+// ---- Screens on a shared network (Boards) ----
 
-const ADDRESSES_KEY = 'kybernetics:screen-addresses'
-
-/** Where each screen was last seen on a shared network, by its own Wi-Fi's name. */
-export function readAddresses(): Record<string, string> {
-  try {
-    const value = JSON.parse(localStorage.getItem(ADDRESSES_KEY) ?? '{}') as unknown
-    return value && typeof value === 'object' ? (value as Record<string, string>) : {}
-  } catch {
-    return {}
-  }
+/** True when this page reaches the screen at an address on a shared network, so it reaches the others there too. */
+export function onSharedNetwork(screen: ScreenWifi | null): screen is ScreenWifi {
+  return Boolean(screen && !screen.target && screen.address !== OWN_WIFI_ADDRESS)
 }
 
-function rememberAddress(screen: ScreenWifi) {
-  if (screen.info.network !== 'joined' || !screen.info.address) return
-  try {
-    localStorage.setItem(ADDRESSES_KEY, JSON.stringify({ ...readAddresses(), [screen.info.own]: screen.info.address }))
-  } catch {
-    // Private mode: typed again next time.
+/** Connects through the first of these screens ("172.20.10.3") that answers. Call straight from a click. */
+export async function connectSharedNetwork(ips: string[]): Promise<ScreenWifi | null> {
+  for (const ip of ips) {
+    const screen = await connectScreenWifi(`http://${ip}/`, 6000)
+    if (screen) return screen
+  }
+  return null
+}
+
+/** Every change to the connection, for stores that follow it. */
+export function subscribeScreenWifi(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
   }
 }
 

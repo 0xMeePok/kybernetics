@@ -10,6 +10,7 @@ export const PAGES = [
   { id: 'forehead', path: '/forehead', label: 'Forehead' },
   { id: 'bottle', path: '/bottle', label: 'Bottle' },
   { id: 'boards', path: '/boards', label: 'Boards' },
+  { id: 'wifi', path: '/wifi', label: 'Wi-Fi' },
   { id: 'proximity', path: '/proximity', label: 'Proximity' },
   { id: 'update', path: '/update', label: 'Update' },
 ] as const
@@ -21,7 +22,7 @@ export const SECTIONS = [
   { id: 'index', label: 'index', title: 'Home', pages: ['home'] },
   { id: 'show', label: 'show', title: 'Show', pages: ['pictures', 'screens', 'text'] },
   { id: 'play', label: 'play', title: 'Play', pages: ['shots', 'forehead', 'bottle'] },
-  { id: 'link', label: 'link', title: 'Link', pages: ['boards', 'proximity', 'update'] },
+  { id: 'link', label: 'link', title: 'Link', pages: ['boards', 'wifi', 'proximity', 'update'] },
 ] as const satisfies readonly { id: string; label: string; title: string; pages: readonly PageId[] }[]
 
 export type Section = (typeof SECTIONS)[number]

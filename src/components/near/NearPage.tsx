@@ -12,7 +12,6 @@ import FlashPanel from '../FlashPanel.tsx'
 import Footer from '../Footer.tsx'
 import Header from '../Header.tsx'
 import SerialPanel from '../SerialPanel.tsx'
-import UpdatePanel, { FallbackMethod, RadioSteps } from '../update/UpdatePanel.tsx'
 import ScreenWifiConnect from '../ScreenWifiConnect.tsx'
 import { useScreenWifi } from '../../flash/screenWifi.ts'
 import '../board-screen.css'
@@ -103,7 +102,7 @@ const swatch = (index: number) => {
 function messageFor(error: unknown): string {
   const { problem, detail } = problemFor(error)
   if (problem === 'hub-old') {
-    return 'Your board has firmware from before proximity. Update it first (“Update your boards” on this page, over Wi-Fi or with its USB cable), then connect again.'
+    return 'Your board has firmware from before proximity. Update it first on the Update page, over Wi-Fi or with its USB cable, then connect again.'
   }
   return problemMessage(problem, detail)
 }
@@ -434,23 +433,6 @@ export default function NearPage() {
               doesn’t read further away than it is). Calibrating a pair at 1 m is optional and makes them closer still.
             </p>
           </section>
-
-          <UpdatePanel
-            flash={flash}
-            title="Update your boards"
-            intro={
-              <p className="helper">
-                Paired boards should all have the newest version. Update each one over Wi-Fi (no cable), or with its USB cable. Pairings
-                and what they show stay.
-              </p>
-            }
-          />
-        </div>
-
-        <div className="near-page__fallback">
-          <FallbackMethod>
-            <RadioSteps />
-          </FallbackMethod>
         </div>
       </main>
       <Footer />

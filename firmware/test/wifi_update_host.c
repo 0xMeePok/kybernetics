@@ -5,6 +5,7 @@
 //   join W|NAME|PASSWORD  -> "Y SCALE COLOUR TEXT" for each line of a new
 //                            screen's card, then "end" (COLOUR in hex)
 //   origin ORIGIN         -> 1 if the site may call the screen, else 0
+//   peer ORIGIN           -> 1 if another screen's page may call it, else 0
 //   form FORM|KEY         -> the decoded value, or "-" if it isn't there
 //   password HEX          -> the password made from these random bytes (hex)
 //   network NAME|PASSWORD -> 1 if Wi-Fi allows them, else 0
@@ -89,6 +90,8 @@ int main(void)
             join(rest);
         } else if (strncmp(line, "origin ", 7) == 0) {
             printf("%d\n", wu_allowed_origin(rest) ? 1 : 0);
+        } else if (strncmp(line, "peer ", 5) == 0) {
+            printf("%d\n", wu_private_origin(rest) ? 1 : 0);
         } else if (strncmp(line, "form ", 5) == 0) {
             char *p[2];
             char value[128];

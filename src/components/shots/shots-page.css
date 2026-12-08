@@ -54,8 +54,7 @@
 
 .shots-count,
 .shots-look,
-.shots-levels,
-.shots-wiring {
+.shots-levels {
   display: flex;
   flex-direction: column;
   gap: 12px;

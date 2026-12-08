@@ -3,10 +3,9 @@ import { boardFor, boards, type BoardId } from '../boards.ts'
 import { wifiEnabled } from '../features.ts'
 import { FLASH_COPY, needsChromeMessage, problemMessage } from '../flash/copy.ts'
 import { busy, type ConnectState, type FlashState } from '../flash/useFlash.ts'
-import { useScreenWifi, type OwnWifi } from '../flash/screenWifi.ts'
+import { onSharedNetwork, useScreenWifi, type OwnWifi } from '../flash/screenWifi.ts'
 import ScreenWifiConnect from './ScreenWifiConnect.tsx'
-import type { LinkedBoard } from '../link/hubLines.ts'
-import { SELF, targetBoards, targetName, targetsSelf, toggleSendTarget, useLinked, useSendTarget, type Linked, type SendTarget } from '../link/linked.ts'
+import { SELF, targetBoards, targetName, targetsSelf, toggleSendTarget, useLinked, useSendTarget, type Linked, type NetworkScreen, type SendTarget } from '../link/linked.ts'
 import './flash-panel.css'
 
 type FlashPanelProps = {
@@ -34,11 +33,10 @@ type FlashPanelProps = {
   /** The screen's own Wi-Fi's name and password, once it said them over USB: for the card in the box. */
   ownWifi?: OwnWifi | null
   /**
-   * Sends by radio through the board plugged in to boards it added (the Boards page). Without it,
-   * sends only go to the board plugged in.
+   * Sends straight to other screens on the shared network (the Boards page), then, with `self`, to
+   * this one too. Without it, sends only go to this screen.
    */
-  /** By radio to `to`, then, with `self`, to this board over USB too. */
-  onStartLinked?: (to: LinkedBoard[], self: boolean) => void
+  onStartLinked?: (to: NetworkScreen[], self: boolean) => void
 }
 
 function percent(fraction: number): number {
@@ -59,8 +57,9 @@ export default function FlashPanel(props: FlashPanelProps) {
   const usbDisabled = held || !usbAvailable || props.board === null
   const linked = useLinked()
   const target = useSendTarget()
-  const canLink = Boolean(props.onStartLinked) && linked.children.length > 0
-  // Null: only this board, over USB (or Wi-Fi) as before.
+  // Other screens only while this page reaches one on the shared network (Boards).
+  const canLink = Boolean(props.onStartLinked) && onSharedNetwork(screenWifi) && linked.children.length > 0
+  // Null: only this screen, over Wi-Fi (or USB) as before.
   const to = canLink ? targetBoards(target, linked) : null
   // This board too, over USB once the others have it.
   const self = to !== null && targetsSelf(target, linked)
@@ -137,7 +136,7 @@ export default function FlashPanel(props: FlashPanelProps) {
   )
 }
 
-/** Where sends go: this board, boards it added (by radio, through it), or any mix of them. */
+/** Where sends go: this screen, other screens on the shared network, or any mix of them. */
 function SendTo({ linked, target, disabled }: { linked: Linked; target: SendTarget; disabled: boolean }) {
   const self = targetsSelf(target, linked)
   const boards = targetBoards(target, linked) ?? []

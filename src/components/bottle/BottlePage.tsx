@@ -130,25 +130,25 @@ export default function BottlePage() {
     identity: () => ({ item: 'bottle', version: '1' }),
   })
 
-  // Spins and picks go to the boards the sends go to too, if it's connected: this one, boards it added (by radio), or both.
-  const { sendLine, hub } = flash
-  const connected = flash.monitoring
+  // Spins and picks go to the boards the sends go to too, if it's connected: this one, screens on your shared Wi-Fi network, or both.
+  const { sendLine, network } = flash
+  const connected = flash.connected
   const linked = useLinked()
   const target = useSendTarget()
-  const radio = useMemo(() => targetBoards(target, linked), [target, linked])
+  const others = useMemo(() => targetBoards(target, linked), [target, linked])
   const self = targetsSelf(target, linked)
   const toScreen = useCallback(
     (line: string) => {
       if (!connected) return
       if (self) void sendLine(line)
-      if (!radio) return
-      const through = hub()
+      if (!others) return
+      const through = network()
       if (!through) return
       void (async () => {
-        for (const board of radio) await through.command(board.mac, line).catch(() => {})
+        for (const board of others) await through.command(board.mac, line).catch(() => {})
       })()
     },
-    [connected, self, radio, sendLine, hub],
+    [connected, self, others, sendLine, network],
   )
 
   // The preview plays the game as the screen does; with no gyro here, the buttons spin and pick.
@@ -452,7 +452,7 @@ export default function BottlePage() {
             </ol>
             <p className="helper">
               Just want to read it? Leave it flat: once it asks, lifting it towards you counts as a truth. The twist and the tilts need the gyro
-              board wired as on the Shots page; without it, spin and pick from this page over USB.
+              board; without it, spin and pick from this page over USB.
             </p>
           </section>
         </div>

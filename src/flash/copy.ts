@@ -86,14 +86,14 @@ export const FLASH_COPY = {
   useThisScreen: 'Send to this screen over Wi-Fi',
   screenInUse: 'Wi-Fi sends go to this screen.',
   sendTo: 'Send to',
-  sendToThis: 'This board (USB)',
+  sendToThis: 'This screen',
   sendToOff: 'not answering last time',
   sendLinked: (name: string) => `Send to ${name}`,
-  linkedHelper: 'Goes by radio through the board plugged in over USB, so keep that one plugged in.',
-  linkedSelfHelper: 'The others get it by radio through the board plugged in over USB, then that board gets it too.',
-  doneBoth: 'Done. This board and the others are showing it now.',
-  sendingLinked: (name: string) => `Sending to ${name} by radio…`,
-  doneLinked: 'Done. Sent by radio through the board plugged in.',
+  linkedHelper: 'Goes straight to each one over your shared Wi-Fi network.',
+  linkedSelfHelper: 'Goes straight to each one over your shared Wi-Fi network, this screen too.',
+  doneBoth: 'Done. This screen and the others are showing it now.',
+  sendingLinked: (name: string) => `Sending to ${name}…`,
+  doneLinked: 'Done. Each screen got it over your Wi-Fi network.',
 } as const
 
 export type FlashProblem =
@@ -122,6 +122,7 @@ export type FlashProblem =
   | 'linked-lost'
   | 'linked-flash'
   | 'linked-other-board'
+  | 'no-network'
 
 const MESSAGES: Record<FlashProblem, string> = {
   'no-serial': FLASH_COPY.needsChrome,
@@ -158,6 +159,8 @@ const MESSAGES: Record<FlashProblem, string> = {
   'linked-flash': "The other board couldn't save it. Try again; if it keeps happening, update that board over USB.",
   'linked-other-board':
     'That board is a different kind from the one plugged in, so it can’t take this board’s firmware. Plug it in and update it over USB.',
+  'no-network':
+    'Your other screens are on your shared Wi-Fi network. Put your phone on that network, then connect to one of them on the Boards page.',
 }
 
 /** With Wi-Fi off, USB is the only way: these don't point to Wi-Fi. */

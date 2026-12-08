@@ -181,20 +181,9 @@
   width: auto;
 }
 
-/* The fallback method, last on the page, across both columns. */
-.near-page__fallback {
-  width: 100%;
-}
-
 @media (min-width: 1024px) {
-  /* Taller than the window, so it scrolls with the page rather than sticking over the fallback. */
+  /* Taller than the window, so it scrolls with the page rather than sticking. */
   .near-page__controls {
     position: static;
-  }
-
-  .near-page__fallback {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    margin-top: var(--space-page);
   }
 }

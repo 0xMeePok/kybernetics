@@ -51,7 +51,7 @@ const CARDS: readonly { page: PageId; tag: 'Show' | 'Play' | 'Link'; title: stri
   { page: 'shots', shows: 'shots', tag: 'Play', title: 'Shots', body: 'A shot counter: every tip of the glass counts one.' },
   { page: 'forehead', shows: 'forehead', tag: 'Play', title: 'Forehead', body: 'A guessing game: tip down if you got it, up to pass.' },
   { page: 'bottle', shows: 'bottle', tag: 'Play', title: 'Spin the Bottle', body: 'Twist it to spin, then truth or dare, family or 18+.' },
-  { page: 'boards', shows: 'boards', tag: 'Link', title: 'Boards', body: 'Run several screens from one, by radio.' },
+  { page: 'boards', shows: 'boards', tag: 'Link', title: 'Boards', body: 'Run several screens on one Wi-Fi network.' },
   { page: 'proximity', shows: 'nearby', tag: 'Link', title: 'Proximity', body: 'How near other linked Kybernetics are.' },
 ]
 

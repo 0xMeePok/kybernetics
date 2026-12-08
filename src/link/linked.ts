@@ -1,42 +1,53 @@
 import { useSyncExternalStore } from 'react'
-import type { HubMe, LinkedBoard } from './hubLines.ts'
+import { currentScreenWifi, subscribeScreenWifi, type ScreenInfo } from '../flash/screenWifi.ts'
+import type { LinkedBoard } from './hubLines.ts'
 
 /**
- * What this site last heard from the board plugged in and the boards it added, kept so every page
- * can offer them as places to send to, even before the board is plugged in again.
+ * Boards: screens that joined one Wi-Fi network together (a phone's hotspot or home Wi-Fi), and
+ * where each one is on it. A phone on that network reaches every one of them straight from this
+ * site, through one screen's page (screenWifi.ts). Kept so every page can offer them as places to
+ * send to.
+ *
+ * Each screen's `mac` is its own Wi-Fi's name ("ESPER-A1B2C3"), the same on every network.
  */
-export type Linked = { me: HubMe | null; children: LinkedBoard[] }
+export type NetworkScreen = LinkedBoard & {
+  /** Its address on the shared network ("172.20.10.4"), as it said last. */
+  address: string
+}
+
+/** The screens a send can go to besides the one connected now. */
+export type Linked = { children: NetworkScreen[] }
 
 /**
- * Where sends go: any of this board over USB ('self') and the boards it added (their MACs). Never
- * empty.
+ * Where sends go: the screen connected now ('self') and screens on the shared network (their own
+ * Wi-Fi's names). Never empty.
  */
 export type SendTarget = readonly string[]
 
 export const SELF = 'self'
 const ONLY_SELF: SendTarget = [SELF]
 
-const LINKED_KEY = 'kybernetics:linked'
+const SCREENS_KEY = 'kybernetics:network-screens'
 const TARGET_KEY = 'kybernetics:send-to'
-const EMPTY: Linked = { me: null, children: [] }
+const EMPTY: Linked = { children: [] }
 
-function readLinked(): Linked {
+function readScreens(): NetworkScreen[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(LINKED_KEY) ?? 'null') as Partial<Linked> | null
-    if (!raw || !Array.isArray(raw.children)) return EMPTY
-    return { me: raw.me ?? null, children: raw.children.filter((child) => typeof child?.mac === 'string') }
+    const raw = JSON.parse(localStorage.getItem(SCREENS_KEY) ?? '[]') as unknown
+    if (!Array.isArray(raw)) return []
+    return raw.filter(
+      (item): item is NetworkScreen =>
+        typeof item?.mac === 'string' && typeof item?.address === 'string' && typeof item?.name === 'string',
+    )
   } catch {
-    return EMPTY
+    return []
   }
 }
 
 function readTarget(): SendTarget {
   try {
     const raw = localStorage.getItem(TARGET_KEY)
-    if (!raw) return ONLY_SELF
-    // Before several could be picked: one of 'self', 'children' (every linked board) or a MAC.
-    if (raw === 'children') return linkedNow().children.map((child) => child.mac)
-    if (!raw.startsWith('[')) return [raw]
+    if (!raw?.startsWith('[')) return ONLY_SELF
     const list = (JSON.parse(raw) as unknown[]).filter((item): item is string => typeof item === 'string')
     return list.length ? list : ONLY_SELF
   } catch {
@@ -44,8 +55,10 @@ function readTarget(): SendTarget {
   }
 }
 
-let linked: Linked | null = null
+let screens: NetworkScreen[] | null = null
 let target: SendTarget | null = null
+let snapshot: Linked | null = null
+let snapshotOf: { screens: NetworkScreen[]; own: string | null } | null = null
 const listeners = new Set<() => void>()
 
 function notify() {
@@ -57,33 +70,83 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener)
 }
 
-export function linkedNow(): Linked {
-  linked ??= readLinked()
-  return linked
+/** Every screen on the shared network, the one connected now included, in the order they were added. */
+export function networkScreensNow(): NetworkScreen[] {
+  screens ??= readScreens()
+  return screens
 }
 
-export function setLinked(next: Linked) {
-  linked = next
+/** The screens a send can go to besides the one connected now. */
+export function linkedNow(): Linked {
+  const all = networkScreensNow()
+  const own = currentScreenWifi()?.info.own || null
+  if (!snapshot || snapshotOf?.screens !== all || snapshotOf.own !== own) {
+    snapshot = { children: all.filter((screen) => screen.mac !== own) }
+    snapshotOf = { screens: all, own }
+  }
+  return snapshot
+}
+
+function save(next: NetworkScreen[]) {
+  screens = next
   try {
-    localStorage.setItem(LINKED_KEY, JSON.stringify(next))
+    localStorage.setItem(SCREENS_KEY, JSON.stringify(next))
   } catch {
     // Storage off: the list lasts until the page reloads.
   }
-  // A board that went away can't be sent to.
+  // A screen that was forgotten can't be sent to.
   const current = sendTargetNow()
-  const kept = current.filter((item) => item === SELF || next.children.some((child) => child.mac === item))
+  const kept = current.filter((item) => item === SELF || next.some((screen) => screen.mac === item))
   if (kept.length !== current.length) setSendTarget(kept)
   else notify()
 }
 
-/** After a send: what the board shows now, without asking the hub again. */
-export function updateLinkedBoard(mac: string, patch: Partial<LinkedBoard>) {
-  const now = linkedNow()
-  setLinked({ ...now, children: now.children.map((child) => (child.mac === mac ? { ...child, ...patch } : child)) })
+/** A screen that said it's on the shared network: added, or its details brought up to date. */
+export function rememberScreen(info: ScreenInfo, on = true) {
+  if (info.network !== 'joined' || !info.address || !info.own) return
+  const all = networkScreensNow()
+  const old = all.find((screen) => screen.mac === info.own)
+  const entry: NetworkScreen = {
+    mac: info.own,
+    name: old?.name ?? info.own,
+    address: info.address,
+    on,
+    rssi: null,
+    board: info.board || old?.board || null,
+    version: info.version || old?.version || null,
+    kind: old?.kind ?? null,
+    crc32: old?.crc32 ?? null,
+    length: old?.length ?? null,
+  }
+  if (old && (Object.keys(entry) as (keyof NetworkScreen)[]).every((key) => entry[key] === old[key])) return
+  save(old ? all.map((screen) => (screen.mac === entry.mac ? entry : screen)) : [...all, entry])
 }
+
+/** After a send or a check: what the site now knows about one screen. */
+export function updateLinkedBoard(mac: string, patch: Partial<NetworkScreen>) {
+  const all = networkScreensNow()
+  if (!all.some((screen) => screen.mac === mac)) return
+  save(all.map((screen) => (screen.mac === mac ? { ...screen, ...patch } : screen)))
+}
+
+/** Takes a screen off the list (it may still be on the network). */
+export function forgetScreen(mac: string) {
+  save(networkScreensNow().filter((screen) => screen.mac !== mac))
+}
+
+// The screen this page connects to says where it is: remember it, and follow which one that is.
+subscribeScreenWifi(() => {
+  const screen = currentScreenWifi()
+  if (screen) rememberScreen(screen.info)
+  notify()
+})
 
 export function useLinked(): Linked {
   return useSyncExternalStore(subscribe, linkedNow, () => EMPTY)
+}
+
+export function useNetworkScreens(): NetworkScreen[] {
+  return useSyncExternalStore(subscribe, networkScreensNow, () => [])
 }
 
 export function sendTargetNow(): SendTarget {
@@ -101,7 +164,7 @@ export function setSendTarget(next: SendTarget) {
   notify()
 }
 
-/** Ticks or unticks one place to send to (SELF or a MAC). The last one stays ticked. */
+/** Ticks or unticks one place to send to (SELF or a screen). The last one stays ticked. */
 export function toggleSendTarget(item: string) {
   const current = sendTargetNow()
   if (!current.includes(item)) setSendTarget([...current, item])
@@ -114,25 +177,32 @@ export function useSendTarget(): SendTarget {
 
 /** For tests: forget everything. */
 export function resetLinked() {
-  linked = null
+  screens = null
   target = null
+  snapshot = null
+  try {
+    localStorage.removeItem(SCREENS_KEY)
+    localStorage.removeItem(TARGET_KEY)
+  } catch {
+    // Nothing kept.
+  }
   notify()
 }
 
-/** The boards a send to `to` goes to by radio (in the order they were added), or null for none. */
-export function targetBoards(to: SendTarget, state: Linked): LinkedBoard[] | null {
+/** The other screens a send to `to` goes to (in the order they were added), or null for none. */
+export function targetBoards(to: SendTarget, state: Linked): NetworkScreen[] | null {
   const boards = state.children.filter((child) => to.includes(child.mac))
   return boards.length ? boards : null
 }
 
-/** Whether a send to `to` goes to this board over USB too. */
+/** Whether a send to `to` goes to the screen connected now too. */
 export function targetsSelf(to: SendTarget, state: Linked): boolean {
   return to.includes(SELF) || targetBoards(to, state) === null
 }
 
-/** How the site names a send's destination: "this board", "Bar left and Door", "4 boards". */
+/** How the site names a send's destination: "this screen", "Bar left and Door", "4 screens". */
 export function targetName(to: SendTarget, state: Linked): string {
-  const names = [...(targetsSelf(to, state) ? ['this board'] : []), ...(targetBoards(to, state) ?? []).map((child) => child.name)]
-  if (names.length > 2) return `${names.length} boards`
+  const names = [...(targetsSelf(to, state) ? ['this screen'] : []), ...(targetBoards(to, state) ?? []).map((child) => child.name)]
+  if (names.length > 2) return `${names.length} screens`
   return names.join(' and ')
 }

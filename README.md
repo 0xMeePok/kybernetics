@@ -11,7 +11,7 @@ The site follows the design of ashleychung.xyz: paper with a graph-paper grid, i
 - **index**: the home page. Its screen plays everything the screen can do, one after another, each drawn by the same code as its page: the clock at your time, your newest upload, your sign, your callout, your shot count and drink, a round of Forehead, a spin of the bottle, and Proximity. Below it, a card for each page plays that page's screen while the card is in view.
 - **show**: Pictures (`/pictures`), Screens (`/screens`) and Text (`/text`).
 - **play**: Shots (`/shots`), Forehead (`/forehead`) and Spin the Bottle (`/bottle`).
-- **link**: Boards (`/boards`) and Proximity (`/proximity`).
+- **link**: Boards (`/boards`), Wi-Fi (`/wifi`), Proximity (`/proximity`) and Update (`/update`).
 
 In the browser you can:
 
@@ -43,7 +43,9 @@ Everything that works over USB works this way: pictures, text designs, the clock
 
 **Updates over Wi-Fi.** The **Update** page downloads the new player while the phone still has internet, then sends it over the screen's Wi-Fi. The screen takes it only when it's signed with the Kybernetics update key (ECDSA P-256; the public half is built into the firmware), is for its board, and isn't older than what it runs. It then restarts on it, and goes back to the old one if the new one crashes. A screen older than 1.24.0 needs one install over USB first.
 
-**Boards on one network.** For Boards only, screens can also join one outside network, a phone's hotspot or home Wi-Fi, set from the Boards page. Joining moves a screen's radio to that network's channel, so every screen in a group joins the same network or none. The phone then reaches each screen at its address there. Wi-Fi passwords never go over the radio link between screens.
+**Joining again.** The **Wi-Fi** page keeps each screen's own Wi-Fi name and password in the browser, with a QR code to join it again: learnt when the phone connects over that Wi-Fi (a screen on 1.25.0 or newer tells a phone on its own Wi-Fi its password, and never over another network), over USB, or typed from the card in the box.
+
+**Boards: every screen on one network** (player 1.25.0 and newer). On the Boards page each screen is told a network to join, your phone's hotspot or your home Wi-Fi, over its own Wi-Fi, so the password goes nowhere else. Every screen joins the same one: joining moves a screen's radio to that network's channel. With the phone on that network too, the site connects through one screen's page and reaches each of the others straight at its address there (the screens let pages from private addresses call them), so you send to any of them, or several at once, and choose what each one shows. There is no main screen and nothing goes by radio. Updates are on the Update page.
 
 **Over USB.** On a computer with Chrome or Edge, plug the screen in and click the button; the browser shows its device list once. The site installs the player and the picture with [esptool-js](https://github.com/espressif/esptool-js) (Espressif's own flasher) over Web Serial, restarts the screen, and then shows the screen's Wi-Fi name and password for the card in the box. USB is how a screen gets its first firmware, and how one older than 1.24.0 gets Wi-Fi.
 

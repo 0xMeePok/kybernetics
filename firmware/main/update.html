@@ -23,8 +23,11 @@
 // Served by the screen (wifi_update.c). The website opens this page in a new
 // window or tab and asks it, with postMessage, to call the screen's own
 // addresses for it: the website can't call a plain-http address itself.
-// Keep in step with src/flash/screenWifi.ts, and allowed() with
-// wu_allowed_origin() in wifi_update_core.c.
+// Keep in step with src/flash/screenWifi.ts, allowed() with
+// wu_allowed_origin() and peer() with wu_private_origin() in
+// wifi_update_core.c. On a shared network (Boards) a call can name another
+// screen (`target`), which this page calls instead: screens answer each
+// other's pages there.
 (function () {
   var status = document.getElementById('status');
   var bar = document.getElementById('bar');
@@ -34,6 +37,16 @@
     return origin === 'https://kybernetics.vercel.app' ||
       /^https:\/\/kybernetics-[a-z0-9-]+\.vercel\.app$/.test(origin) ||
       /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+  }
+
+  // Another screen on the same network: "http://" and a private IPv4 address.
+  function peer(target) {
+    var n = '(0|[1-9]\\d{0,2})';
+    var m = new RegExp('^http://' + n + '\\.' + n + '\\.' + n + '\\.' + n + '(:\\d+)?$').exec(target);
+    if (!m) return false;
+    var a = +m[1], b = +m[2];
+    if (+m[1] > 255 || +m[2] > 255 || +m[3] > 255 || +m[4] > 255) return false;
+    return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
   }
 
   var opener = window.opener;
@@ -50,7 +63,8 @@
   // One call to the screen for the website: {id, method, path, body, contentType}.
   function call(origin, ask) {
     var path = String(ask.path || '');
-    if (!PATHS[path.split('?')[0]]) {
+    var target = ask.target ? String(ask.target) : '';
+    if (!PATHS[path.split('?')[0]] || (target && !peer(target))) {
       tell(origin, { type: 'reply', id: ask.id, status: 0, text: 'not allowed' });
       return;
     }
@@ -61,7 +75,7 @@
       status.textContent = 'Sending to your screen…';
     }
     var xhr = new XMLHttpRequest();
-    xhr.open(ask.method === 'POST' ? 'POST' : 'GET', path);
+    xhr.open(ask.method === 'POST' ? 'POST' : 'GET', target + path);
     if (ask.contentType) xhr.setRequestHeader('Content-Type', ask.contentType);
     xhr.upload.onprogress = function (e) {
       if (big && e.lengthComputable) {

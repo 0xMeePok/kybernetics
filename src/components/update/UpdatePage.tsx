@@ -51,12 +51,7 @@ export default function UpdatePage() {
             onWatch={flash.watchSerial}
             onRestart={flash.restartScreen}
             onStop={flash.stopSerial}
-            knownUrl={null}
-            onUseScreen={flash.useScreen}
             usbAvailable={flash.usbAvailable}
-            wifiLog={flash.wifiLog}
-            onWatchWifi={flash.startWifiLog}
-            onStopWifi={flash.stopWifiLog}
           />
         ) : null}
       </main>

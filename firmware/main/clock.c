@@ -9,9 +9,6 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "screen.h"
-#if CONFIG_ESPER_LINK
-#include "link.h"
-#endif
 
 static const char *TAG = "clock";
 
@@ -131,9 +128,6 @@ static void ask_for_time(int64_t now)
 {
     s_asked_us = now;
     ESP_LOGI(TAG, "needs the time: connect over USB on the website's Pictures page");
-#if CONFIG_ESPER_LINK
-    link_ask_time(); // a linked board asks its hub too
-#endif
 }
 
 esp_err_t clock_show(uint32_t *delay_ms)

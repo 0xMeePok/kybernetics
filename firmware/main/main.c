@@ -4,10 +4,8 @@
 // text scrolls and blinks here on the screen (scene.c). The website writes it
 // over the screen's own Wi-Fi (ESPER_WIFI_UPDATE, on by default), where a
 // phone sends pictures, commands and signed firmware with no cable
-// (wifi_update.h), or over USB. With the link on (ESPER_LINK), the main screen
-// passes pictures, firmware and commands to boards it added, by radio
-// (link.h). The older home-network mode (ESPER_WIFI, off) joins your Wi-Fi
-// instead and serves a page there (web.c).
+// (wifi_update.h), or over USB. The radio between boards (ESPER_LINK, link.h)
+// is for Proximity (near.h).
 //
 // Before anything has been sent, or if what's stored is damaged, the screen
 // shows a colour test card, with its own Wi-Fi's name and password on it.
@@ -23,15 +21,11 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "media.h"
-#include "network.h" // the player's name and version
+#include "version.h"
 #include "nvs_flash.h"
 #include "screen.h"
 #include "serial_cmd.h"
 #include "test_card.h"
-#if CONFIG_ESPER_WIFI
-#include "logbuf.h"
-#include "web.h"
-#endif
 #if CONFIG_ESPER_LINK
 #include "link.h"
 #endif
@@ -99,11 +93,7 @@ static bool show_stored(uint32_t *hold_ms)
 
 void app_main(void)
 {
-#if CONFIG_ESPER_WIFI
-    logbuf_start(); // so the website can read the log over Wi-Fi (GET /log)
-#endif
-
-    // NVS holds the shot counter's count, and the Wi-Fi details with Wi-Fi on.
+    // NVS holds the shot counter's count, the screen's Wi-Fi and its paired boards.
     // If it can't be read (full, a newer format, or left over from another
     // flash layout), start it fresh: the count goes back to the one sent.
     esp_err_t err = nvs_flash_init();
@@ -141,10 +131,7 @@ void app_main(void)
     screen_backlight(true);
     ESP_LOGI(TAG, "backlight on: showing %s", picture ? "the picture" : "the test card");
 
-#if CONFIG_ESPER_WIFI
-    ESP_ERROR_CHECK(network_start());
-    ESP_ERROR_CHECK(web_start());
-#elif !CONFIG_ESPER_WIFI_UPDATE
+#if !CONFIG_ESPER_WIFI_UPDATE
     ESP_LOGI(TAG, "no Wi-Fi in this build: send pictures over USB");
 #endif
 #if CONFIG_ESPER_LINK

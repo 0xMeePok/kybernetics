@@ -22,16 +22,13 @@
 #include "logbuf.h"
 #include "lwip/sockets.h"
 #include "media.h"
-#include "network.h" // the player's name and version
+#include "version.h"
 #include "nvs.h"
 #include "psa/crypto.h"
 #include "screen.h"
 #include "serial_cmd.h"
 #include "update_key.h"
 #include "wifi_update_core.h"
-#if CONFIG_ESPER_LINK
-#include "link.h"
-#endif
 
 static const char *TAG = "wifi";
 
@@ -45,7 +42,6 @@ extern const char update_html_end[] asm("_binary_update_html_end");
 #define RETRY_FIRST_US (10LL * 1000 * 1000)  // a network that turned the screen away is tried again after this,
 #define RETRY_MOST_US (300LL * 1000 * 1000)  // doubling each time up to this
 #define SAVED_JOIN_US (1500LL * 1000)        // after POST /network, the answer gets home before the channel moves
-#define SERIAL_STALL_US (3LL * 1000 * 1000)  // "link data" bytes over Wi-Fi that stop this long are dropped
 #define BODY_MAX 4096
 #define SIG_LEN 64 // ECDSA P-256: r and s
 
@@ -66,7 +62,6 @@ static int s_tries;
 static volatile bool s_go_home;        // off the network: back on the radio link's channel when free
 static volatile bool s_busy;           // an update or a picture arriving
 static volatile bool s_restart;
-static volatile int64_t s_serial_at_us; // the last POST /serial
 
 // ---- Settings ----
 
@@ -291,12 +286,6 @@ static void on_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         s_tries = 0;
         s_go_home = false;
         say_network();
-#if CONFIG_ESPER_LINK
-        // Where the website finds this screen on the network, through its hub.
-        char note[48];
-        snprintf(note, sizeof(note), "wifi: @network joined %s", s_address);
-        link_note(note);
-#endif
     }
 }
 
@@ -461,7 +450,6 @@ static esp_err_t serial(httpd_req_t *req)
     if (!body) {
         return reply(req, "400 Bad Request", false, "The command didn't arrive.");
     }
-    s_serial_at_us = esp_timer_get_time();
     serial_cmd_wifi((const uint8_t *)body, len);
     free(body);
     return reply(req, "200 OK", true, "");
@@ -747,10 +735,6 @@ static void task(void *arg)
         if (s_restart) {
             vTaskDelay(pdMS_TO_TICKS(1500)); // the answer gets home first
             esp_restart();
-        }
-        if (s_serial_at_us && now - s_serial_at_us > SERIAL_STALL_US) {
-            s_serial_at_us = 0;
-            serial_cmd_wifi_stalled();
         }
         if (s_busy) {
             continue;

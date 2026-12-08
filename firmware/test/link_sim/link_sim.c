@@ -1,20 +1,18 @@
-// One ESPER board running the real radio link (firmware/main/link.c) on a
-// computer, for the website's tests (src/link/linkSim.test.ts). Several of
-// these, each its own process, pass ESP-NOW frames to each other as UDP
-// datagrams on localhost, so a hub and its children can be tested together
-// without the boards.
+// One ESPER board running the real radio and Proximity (firmware/main/link.c
+// and near.c) on a computer, for the website's tests (src/near/nearSim.test.ts).
+// Several of these, each its own process, pass ESP-NOW frames to each other as
+// UDP datagrams on localhost, so paired boards can be tested together without
+// the boards.
 //
-//   link_sim --mac MAC --base PORT [--rssi DBM] [--nvs DIR] [--image FILE] [--tap FILE]
+//   link_sim --mac MAC --base PORT [--rssi DBM] [--nvs DIR] [--tap FILE]
 //
 // A board listens on port BASE + the last byte of its MAC; a broadcast goes to
 // BASE+1 .. BASE+15. How strongly two boards hear each other is the weaker of
 // their --rssi values. Its "serial port" is stdin and stdout: stdin takes the
-// website's lines ("link ...", then raw bytes after "link data", and "time MS
-// OFF", "near ..."), plus these for tests: "ask-time", "note TEXT", and "rssi
-// DBM", which changes how strongly this board is heard. Log lines go to
-// stdout as ESP-IDF prints them, and the stand-ins print "SIM ..." lines for
-// what happened to the screen, flash and clock. --tap writes each frame this
-// board sends, as hex, one per line.
+// website's lines ("link ?", "near ..."), plus "rssi DBM" for tests, which
+// changes how strongly this board is heard. Log lines go to stdout as ESP-IDF
+// prints them, and the stand-ins print "SIM ..." lines for what happened to
+// the screen. --tap writes each frame this board sends, as hex, one per line.
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -29,15 +27,10 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "clock.h"
 #include "esp_event.h"
-#include "esp_image_format.h"
 #include "esp_log.h"
 #include "esp_now.h"
-#include "esp_ota_ops.h"
-#include "network.h" // the player's version
 #include "esp_random.h"
-#include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
@@ -47,12 +40,10 @@
 #include "link.h"
 #include "link_core.h"
 #include "media.h"
-#include "media_format.h"
 #include "near.h"
 #include "nvs.h"
 #include "psa/crypto.h"
 #include "screen.h"
-#include "serial_cmd.h"
 
 static uint8_t s_mac[6];
 static int s_base;
@@ -273,107 +264,12 @@ uint32_t esp_random(void)
     return arc4random();
 }
 
-void esp_restart(void)
-{
-    say("SIM restart");
-    _exit(0);
-}
-
 esp_err_t esp_event_loop_create_default(void)
 {
     return ESP_OK;
 }
 
-// ---- Flash: the running firmware, the spare slot, NVS ----
-
-static uint8_t *s_image;
-static uint32_t s_image_len;
-static esp_partition_t s_running = {.address = 0x10000, .size = 0xE0000, .label = "ota_0"};
-static esp_partition_t s_spare = {.address = 0xF0000, .size = 0xE0000, .label = "ota_1"};
-static uint8_t *s_ota;
-static uint32_t s_ota_len;
-
-esp_err_t esp_partition_read(const esp_partition_t *part, size_t offset, void *dst, size_t size)
-{
-    if (part != &s_running || offset + size > s_image_len) {
-        memset(dst, 0xFF, size);
-        return part == &s_running ? ESP_OK : ESP_FAIL;
-    }
-    memcpy(dst, s_image + offset, size);
-    return ESP_OK;
-}
-
-esp_err_t esp_image_get_metadata(const esp_partition_pos_t *part, esp_image_metadata_t *metadata)
-{
-    metadata->image_len = s_image_len;
-    return s_image_len ? ESP_OK : ESP_FAIL;
-}
-
-const esp_partition_t *esp_ota_get_next_update_partition(const esp_partition_t *start)
-{
-    return &s_spare;
-}
-
-const esp_partition_t *esp_ota_get_running_partition(void)
-{
-    return &s_running;
-}
-
-esp_err_t esp_ota_begin(const esp_partition_t *part, size_t size, esp_ota_handle_t *out)
-{
-    free(s_ota);
-    s_ota = malloc(part->size);
-    s_ota_len = 0;
-    *out = 1;
-    return ESP_OK;
-}
-
-esp_err_t esp_ota_write(esp_ota_handle_t handle, const void *data, size_t size)
-{
-    if (!s_ota || s_ota_len + size > s_spare.size) {
-        return ESP_ERR_INVALID_SIZE;
-    }
-    memcpy(s_ota + s_ota_len, data, size);
-    s_ota_len += (uint32_t)size;
-    return ESP_OK;
-}
-
-esp_err_t esp_ota_end(esp_ota_handle_t handle)
-{
-    // A real one checks the image; this one wants the first byte an ESP32 app starts with.
-    if (!s_ota_len || s_ota[0] != 0xE9) {
-        return ESP_ERR_OTA_VALIDATE_FAILED;
-    }
-    say("SIM ota %u bytes crc %08x", (unsigned)s_ota_len, (unsigned)media_crc32(0, s_ota, s_ota_len));
-    return ESP_OK;
-}
-
-// Every firmware the sim gets is the player, at the version it runs.
-const esp_app_desc_t *esp_app_get_description(void)
-{
-    static const esp_app_desc_t desc = {.version = ESPER_FIRMWARE_VERSION, .project_name = "esper_player"};
-    return &desc;
-}
-
-esp_err_t esp_ota_get_partition_description(const esp_partition_t *part, esp_app_desc_t *out)
-{
-    *out = *esp_app_get_description();
-    return ESP_OK;
-}
-
-esp_err_t esp_ota_abort(esp_ota_handle_t handle)
-{
-    say("SIM ota aborted");
-    free(s_ota);
-    s_ota = NULL;
-    return ESP_OK;
-}
-
-esp_err_t esp_ota_set_boot_partition(const esp_partition_t *part)
-{
-    say("SIM boot from %s", part->label);
-    return ESP_OK;
-}
+// ---- NVS ----
 
 static void nvs_path(const char *key, char *out, size_t size)
 {
@@ -652,13 +548,9 @@ esp_err_t esp_now_send(const uint8_t *mac, const uint8_t *data, size_t len)
     return ESP_OK;
 }
 
-// ---- The screen, pictures and clock ----
+// ---- The screen ----
 
 static SemaphoreHandle_t s_media_lock;
-static uint8_t *s_media;
-static uint32_t s_media_total, s_media_got;
-static uint8_t s_stored[64];
-static bool s_has_stored;
 
 esp_err_t screen_fill(uint16_t rgb565)
 {
@@ -681,103 +573,8 @@ void media_unlock(void)
     xSemaphoreGive(s_media_lock);
 }
 
-uint32_t media_capacity(void)
-{
-    return 0x230000;
-}
-
 void media_redraw(void)
 {
-}
-
-esp_err_t media_write_begin(uint32_t total)
-{
-    if (total <= MEDIA_HEADER_BYTES || total > media_capacity()) {
-        return ESP_ERR_INVALID_SIZE;
-    }
-    free(s_media);
-    s_media = malloc(total);
-    s_media_total = total;
-    s_media_got = 0;
-    s_has_stored = false; // the header goes first, as on the board
-    return ESP_OK;
-}
-
-esp_err_t media_write(const uint8_t *data, uint32_t len)
-{
-    if (!s_media || s_media_got + len > s_media_total) {
-        return ESP_ERR_INVALID_SIZE;
-    }
-    memcpy(s_media + s_media_got, data, len);
-    s_media_got += len;
-    return ESP_OK;
-}
-
-void media_write_abort(void)
-{
-    free(s_media);
-    s_media = NULL;
-    say("SIM media aborted");
-}
-
-esp_err_t media_write_end(void)
-{
-    media_header_t h;
-    if (!s_media || s_media_got != s_media_total ||
-        media_header_parse(s_media, s_media_total, media_capacity(), &h) != MEDIA_HEADER_OK ||
-        MEDIA_HEADER_BYTES + h.length > s_media_total ||
-        media_crc32(0, s_media + MEDIA_HEADER_BYTES, h.length) != h.crc32) {
-        return ESP_ERR_INVALID_CRC;
-    }
-    memcpy(s_stored, s_media, sizeof(s_stored));
-    s_has_stored = true;
-    say("SIM media saved kind %d, %u bytes, crc %08x", h.kind, (unsigned)h.length, (unsigned)h.crc32);
-    return ESP_OK;
-}
-
-bool media_stored(uint8_t *kind, uint32_t *crc32, uint32_t *length)
-{
-    media_header_t h;
-    if (!s_has_stored || media_header_parse(s_stored, sizeof(s_stored), media_capacity(), &h) != MEDIA_HEADER_OK) {
-        return false;
-    }
-    *kind = (uint8_t)h.kind;
-    *crc32 = h.crc32;
-    *length = h.length;
-    return true;
-}
-
-static pthread_mutex_t s_clock = PTHREAD_MUTEX_INITIALIZER;
-static bool s_time_known;
-static int64_t s_epoch_ms, s_told_us;
-static int s_offset;
-
-void clock_set_time(int64_t epoch_ms, int offset_min)
-{
-    pthread_mutex_lock(&s_clock);
-    s_epoch_ms = epoch_ms;
-    s_told_us = now_us();
-    s_offset = offset_min;
-    s_time_known = true;
-    pthread_mutex_unlock(&s_clock);
-    say("SIM clock %lld %d", (long long)epoch_ms, offset_min);
-}
-
-bool clock_time_now(int64_t *epoch_ms, int *offset_min)
-{
-    pthread_mutex_lock(&s_clock);
-    bool known = s_time_known;
-    if (known) {
-        *epoch_ms = s_epoch_ms + (now_us() - s_told_us) / 1000;
-        *offset_min = s_offset;
-    }
-    pthread_mutex_unlock(&s_clock);
-    return known;
-}
-
-void serial_cmd_run(const char *line)
-{
-    say("SIM ran %s", line);
 }
 
 // ---- Its serial port ----
@@ -798,7 +595,6 @@ static bool read_exact(uint8_t *buf, size_t len)
 int main(int argc, char **argv)
 {
     start_us();
-    const char *image = NULL;
     for (int i = 1; i + 1 < argc; i += 2) {
         if (strcmp(argv[i], "--mac") == 0) {
             link_mac_parse(argv[i + 1], s_mac);
@@ -808,18 +604,8 @@ int main(int argc, char **argv)
             s_rssi = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--nvs") == 0) {
             s_nvs_dir = argv[i + 1];
-        } else if (strcmp(argv[i], "--image") == 0) {
-            image = argv[i + 1];
         } else if (strcmp(argv[i], "--tap") == 0) {
             s_tap = fopen(argv[i + 1], "a");
-        }
-    }
-    if (image) {
-        FILE *f = fopen(image, "rb");
-        if (f) {
-            s_image = malloc(0xE0000);
-            s_image_len = (uint32_t)fread(s_image, 1, 0xE0000, f);
-            fclose(f);
         }
     }
     s_media_lock = xSemaphoreCreateMutex();
@@ -842,28 +628,12 @@ int main(int argc, char **argv)
         line[len] = '\0';
         len = 0;
         if (strncmp(line, "link", 4) == 0) {
-            size_t raw = link_serial_line(line);
-            if (raw) {
-                uint8_t *buf = malloc(raw);
-                if (!read_exact(buf, raw)) {
-                    return 0;
-                }
-                link_serial_data(buf, raw);
-                free(buf);
-            }
-        } else if (strncmp(line, "time ", 5) == 0) {
-            char *end = NULL;
-            long long ms = strtoll(line + 5, &end, 10);
-            clock_set_time(ms, atoi(end));
+            link_serial_line(line);
         } else if (strncmp(line, "near", 4) == 0) {
             near_serial_line(line);
         } else if (strncmp(line, "rssi ", 5) == 0) {
             s_rssi = atoi(line + 5);
             say("SIM rssi %d", s_rssi);
-        } else if (strcmp(line, "ask-time") == 0) {
-            link_ask_time();
-        } else if (strncmp(line, "note ", 5) == 0) {
-            link_note(line + 5);
         } else if (strcmp(line, "quit") == 0) {
             break;
         }

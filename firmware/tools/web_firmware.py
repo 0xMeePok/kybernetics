@@ -37,10 +37,10 @@ def media_offset(partitions_csv: Path) -> int:
 
 
 def firmware_version() -> str:
-    header = (HERE / "main" / "network.h").read_text()
+    header = (HERE / "main" / "version.h").read_text()
     match = re.search(r'#define ESPER_FIRMWARE_VERSION "([^"]+)"', header)
     if not match:
-        sys.exit("ESPER_FIRMWARE_VERSION not found in main/network.h")
+        sys.exit("ESPER_FIRMWARE_VERSION not found in main/version.h")
     return match.group(1)
 
 

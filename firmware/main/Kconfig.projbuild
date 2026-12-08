@@ -31,20 +31,8 @@ menu "ESPER screen"
             40 MHz works on most screens. Drop to 20 if the picture is
             noisy or garbled.
 
-    config ESPER_WIFI
-        bool "Older home-network mode: join your Wi-Fi"
-        default n
-        help
-            The older way to send without a cable: joins your home Wi-Fi,
-            takes its details over USB (Improv) or from an open setup hotspot,
-            and serves the pages the website sends through. Off: the screen's
-            own Wi-Fi (ESPER_WIFI_UPDATE, on by default) replaces it, and this
-            can't run next to the radio link. Turn it on together with
-            VITE_WIFI on the website (src/features.ts).
-
     config ESPER_WIFI_UPDATE
         bool "The screen's own Wi-Fi: pictures and signed updates from a phone"
-        depends on !ESPER_WIFI
         default y
         help
             The screen always makes its own Wi-Fi, ESPER-xxxxxx, with a
@@ -55,15 +43,13 @@ menu "ESPER screen"
             main/wifi_update.h.
 
     config ESPER_LINK
-        bool "Link: run several screens from one"
-        depends on !ESPER_WIFI
+        bool "The radio between boards, for Proximity"
         default y
         help
-            The board plugged into the website (the hub) adds others held
-            right next to it, then sends them pictures, firmware and
-            commands by radio (ESP-NOW): no router, and no Wi-Fi network is
-            joined. Off while Wi-Fi is on: both use the one radio, on
-            channels that would have to agree.
+            Paired boards say they're there by radio (ESP-NOW): Wi-Fi
+            frames straight from board to board, with no router. Proximity
+            (near.h) turns how strongly each hears the other into a
+            distance. See link.h.
 
     config ESPER_SCREEN_BGR
         bool "Screen uses BGR colour order"

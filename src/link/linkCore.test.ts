@@ -27,8 +27,8 @@ function run(...args: string[]): string {
 const hex = (bytes: Uint8Array | Buffer) => Buffer.from(bytes).toString('hex')
 const macBytes = (mac: string) => Buffer.from(mac.replace(/:/g, ''), 'hex')
 
-const HUB = '24:6f:28:aa:bb:cc'
-const CHILD = '24:6f:28:11:22:33'
+const BAR = '24:6f:28:aa:bb:cc'
+const DOOR = '24:6f:28:11:22:33'
 
 /** A frame as link_core.c lays it out, signed with Node's HMAC. */
 function frame(key: Buffer, from: string, to: string, type: number, seq: number, nonce: number, payload: Buffer): Buffer {
@@ -60,60 +60,56 @@ describe.skipIf(!hasCompiler)('the boards sign their radio frames', () => {
   })
 
   it('works out the shared key from the secret, both addresses and both public keys', () => {
-    const [secret, hubPub, childPub] = [randomBytes(32), randomBytes(32), randomBytes(32)]
+    const [secret, barPub, doorPub] = [randomBytes(32), randomBytes(32), randomBytes(32)]
     const expected = createHash('sha256')
       .update('esper-link 1')
       .update(secret)
-      .update(macBytes(HUB))
-      .update(macBytes(CHILD))
-      .update(hubPub)
-      .update(childPub)
+      .update(macBytes(BAR))
+      .update(macBytes(DOOR))
+      .update(barPub)
+      .update(doorPub)
       .digest('hex')
-    expect(run('derive', hex(secret), HUB, CHILD, hex(hubPub), hex(childPub))).toBe(expected)
+    expect(run('derive', hex(secret), BAR, DOOR, hex(barPub), hex(doorPub))).toBe(expected)
   })
 
   it('lays out and signs a frame, and reads it back', () => {
     const key = randomBytes(32)
     const payload = randomBytes(40)
-    const signed = run('sign', hex(key), HUB, CHILD, '7', '4000000000', '305419896', hex(payload))
-    expect(signed).toBe(hex(frame(key, HUB, CHILD, 7, 4000000000, 305419896, payload)))
-    expect(run('verify', hex(key), HUB, CHILD, signed)).toBe(`ok 7 4000000000 305419896 ${hex(payload)}`)
+    const signed = run('sign', hex(key), BAR, DOOR, '16', '4000000000', '305419896', hex(payload))
+    expect(signed).toBe(hex(frame(key, BAR, DOOR, 16, 4000000000, 305419896, payload)))
+    expect(run('verify', hex(key), BAR, DOOR, signed)).toBe(`ok 16 4000000000 305419896 ${hex(payload)}`)
   })
 
   it('refuses a frame that was changed, signed with another key, or meant for another board', () => {
     const key = randomBytes(32)
-    const signed = Buffer.from(run('sign', hex(key), HUB, CHILD, '10', '5', '9', hex(Buffer.from('shots 3'))), 'hex')
+    const signed = Buffer.from(run('sign', hex(key), BAR, DOOR, '17', '1', '9', hex(Buffer.from('Bar left'))), 'hex')
     const changed = Buffer.from(signed)
     changed[changed.length - 20]! ^= 1
-    expect(run('verify', hex(key), HUB, CHILD, hex(changed))).toBe('bad tag')
-    expect(run('verify', hex(randomBytes(32)), HUB, CHILD, hex(signed))).toBe('bad tag')
-    expect(run('verify', hex(key), HUB, '24:6f:28:11:22:34', hex(signed))).toBe('bad tag')
-    // Sent back the other way (a child's frame played to the hub as its own).
-    expect(run('verify', hex(key), CHILD, HUB, hex(signed))).toBe('bad tag')
+    expect(run('verify', hex(key), BAR, DOOR, hex(changed))).toBe('bad tag')
+    expect(run('verify', hex(randomBytes(32)), BAR, DOOR, hex(signed))).toBe('bad tag')
+    expect(run('verify', hex(key), BAR, '24:6f:28:11:22:34', hex(signed))).toBe('bad tag')
+    // Sent back the other way (the door's frame played to the bar as the bar's own).
+    expect(run('verify', hex(key), DOOR, BAR, hex(signed))).toBe('bad tag')
     // Cut short: too short to hold a tag at all, or with the tag cut off.
-    expect(run('verify', hex(key), HUB, CHILD, hex(signed.subarray(0, 20)))).toBe('not a frame')
-    expect(run('verify', hex(key), HUB, CHILD, hex(signed.subarray(0, signed.length - 1)))).toBe('bad tag')
-    expect(run('verify', hex(key), HUB, CHILD, '454c0201')).toBe('not a frame')
-    // Another version, and an unknown type.
+    expect(run('verify', hex(key), BAR, DOOR, hex(signed.subarray(0, 20)))).toBe('not a frame')
+    expect(run('verify', hex(key), BAR, DOOR, hex(signed.subarray(0, signed.length - 1)))).toBe('bad tag')
+    expect(run('verify', hex(key), BAR, DOOR, '454c0201')).toBe('not a frame')
+    // Another version, an unknown type, and one of the hub's from before 1.26.0.
     const other = Buffer.from(signed)
     other[2] = 2
-    expect(run('verify', hex(key), HUB, CHILD, hex(other))).toBe('not a frame')
+    expect(run('verify', hex(key), BAR, DOOR, hex(other))).toBe('not a frame')
     other[2] = 1
-    other[3] = 99
-    expect(run('verify', hex(key), HUB, CHILD, hex(other))).toBe('not a frame')
+    for (const type of [99, 7, 14]) {
+      other[3] = type
+      expect(run('verify', hex(key), BAR, DOOR, hex(other))).toBe('not a frame')
+    }
   })
 
-  it('takes the adding offer unsigned, and nothing longer than a frame', () => {
-    const offer = Buffer.concat([Buffer.from('454c0101', 'hex'), Buffer.alloc(8), randomBytes(56)])
-    expect(run('verify', hex(randomBytes(32)), HUB, CHILD, hex(offer))).toMatch(/^ok 1 0 0 /)
-    expect(run('sign', hex(randomBytes(32)), HUB, CHILD, '7', '1', '1', hex(randomBytes(1443)))).toBe('too long')
-    expect(run('sign', hex(randomBytes(32)), HUB, CHILD, '7', '1', '1', hex(randomBytes(1442)))).toHaveLength(1470 * 2)
-  })
-
-  it('runs each command once, answers a resend again, and drops older ones', () => {
-    expect(run('seq', '5', '6')).toBe('new')
-    expect(run('seq', '5', '5')).toBe('again')
-    expect(run('seq', '5', '4')).toBe('old')
+  it('takes the pairing call unsigned, and nothing longer than a frame', () => {
+    const call = Buffer.concat([Buffer.from('454c010f', 'hex'), Buffer.alloc(8), randomBytes(57)])
+    expect(run('verify', hex(randomBytes(32)), BAR, DOOR, hex(call))).toMatch(/^ok 15 0 0 /)
+    expect(run('sign', hex(randomBytes(32)), BAR, DOOR, '16', '1', '1', hex(randomBytes(1443)))).toBe('too long')
+    expect(run('sign', hex(randomBytes(32)), BAR, DOOR, '16', '1', '1', hex(randomBytes(1442)))).toHaveLength(1470 * 2)
   })
 
   it('keeps names in their fields without cutting a character in half', () => {

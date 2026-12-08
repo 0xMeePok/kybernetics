@@ -273,27 +273,19 @@ export default function ShotsPage() {
           <FlashPanel
             state={flash.state}
             blocked={null}
-            screenUrl={flash.device?.url ?? null}
-            connect={flash.connect}
-            onConnect={flash.connectScreen}
-            onKeepAddress={flash.keepAddress}
-            onForgetScreen={flash.forgetScreen}
             usbAvailable={flash.usbAvailable}
             board={flash.board}
             onChooseBoard={flash.chooseBoard}
             onStartWifi={flash.startWifi}
             onStartUsb={flash.startUsb}
             onStartLinked={flash.startLinked}
-            onStartScreenPage={flash.startScreenPage}
             onDismiss={flash.dismiss}
-            onSubmitWifi={(ssid, password) => void flash.submitWifi(ssid, password)}
-            onSkipWifi={flash.skipWifi}
             ownWifi={flash.ownWifi}
           />
           <p className="helper shots-page__send-note">
             Sending puts the shot counter on your screen: {drinkLabel.toLowerCase()}, {standing}, {placed}, starting from {count}.
           </p>
-          {flash.usbAvailable || flash.device ? (
+          {flash.usbAvailable ? (
             <SerialPanel
               log={flash.log}
               expected={flash.expected}
@@ -302,12 +294,7 @@ export default function ShotsPage() {
               onWatch={flash.watchSerial}
               onRestart={flash.restartScreen}
               onStop={flash.stopSerial}
-              knownUrl={flash.device?.url ?? null}
-              onUseScreen={flash.useScreen}
               usbAvailable={flash.usbAvailable}
-              wifiLog={flash.wifiLog}
-              onWatchWifi={flash.startWifiLog}
-              onStopWifi={flash.stopWifiLog}
             />
           ) : null}
         </div>

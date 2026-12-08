@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { parseManifest } from './firmware.ts'
-import { encodeRpc, ImprovParser } from './improv.ts'
+import { ImprovFilter } from './improv.ts'
 import { md5Hex } from './md5.ts'
-import { checkBoardLog, LineBuffer, screenWifi } from './serialLog.ts'
+import { checkBoardLog, LineBuffer } from './serialLog.ts'
 
 const text = (value: string) => new TextEncoder().encode(value)
 const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes)
@@ -17,27 +17,28 @@ describe('md5Hex', () => {
   })
 })
 
-describe('ImprovParser text', () => {
-  it('keeps the log around Improv packets, and holds back only a possible header', () => {
-    const parser = new ImprovParser()
-    const packet = encodeRpc(2)
-    const packets = parser.push(Uint8Array.from([...text('I (1) boot: hi\r\n'), ...packet, ...text('next\r\nIMP')]))
-    expect(packets).toHaveLength(0) // an RPC from the website, not something the screen sends
-    // The newline after a packet's checksum comes through, and LineBuffer drops the empty line.
-    expect(decode(parser.takeText())).toBe('I (1) boot: hi\r\n\nnext\r\n')
-    parser.push(text('ORTANT\r\n'))
-    expect(decode(parser.takeText())).toBe('IMPORTANT\r\n')
-  })
-})
+/** An Improv Serial packet, as players before 1.26.0 put them in their log. */
+function improvPacket(type: number, data: number[]): number[] {
+  const packet = [...text('IMPROV'), 1, type, data.length, ...data]
+  return [...packet, packet.reduce((sum, byte) => (sum + byte) & 0xff, 0), 0x0a]
+}
 
-describe('ImprovParser resync', () => {
-  it('finds a real packet after a garbled one', () => {
-    const parser = new ImprovParser()
-    const state = Uint8Array.from([...text('IMPROV'), 1, 0x01, 1, 0x04, 0, 0x0a])
-    state[10] = [...state.slice(0, 10)].reduce((sum, byte) => (sum + byte) & 0xff, 0)
+describe('ImprovFilter', () => {
+  it('keeps the log around an older player’s Improv packets, and holds back only a possible header', () => {
+    const filter = new ImprovFilter()
+    const out = filter.push(Uint8Array.from([...text('I (1) boot: hi\r\n'), ...improvPacket(0x01, [0x02]), ...text('next\r\nIMP')]))
+    // The newline after a packet's checksum comes through, and LineBuffer drops the empty line.
+    expect(decode(out)).toBe('I (1) boot: hi\r\n\nnext\r\n')
+    expect(decode(filter.push(text('ORTANT\r\n')))).toBe('IMPORTANT\r\n')
+  })
+
+  it('finds a real packet after a garbled one, split across reads', () => {
+    const filter = new ImprovFilter()
     // A header whose length byte was overwritten by log text, then the real packet.
-    const garbled = Uint8Array.from([...text('IMPROV'), 1, 0x01, 9, ...text('W (1) x'), ...state])
-    expect(parser.push(garbled)).toEqual([{ type: 'state', state: 0x04 }])
+    const noisy = [...text('IMPROV'), 1, 0x01, 9, ...text('W (1) x'), ...improvPacket(0x01, [0x04]), ...text('\nW (400) wifi\n')]
+    let out = ''
+    for (let at = 0; at < noisy.length; at += 7) out += decode(filter.push(Uint8Array.from(noisy.slice(at, at + 7))))
+    expect(out).toBe(`IMPROV${String.fromCharCode(1, 1, 9)}W (1) x\n\nW (400) wifi\n`)
   })
 })
 
@@ -127,36 +128,5 @@ describe('parseManifest', () => {
   it('refuses firmware built for the other board', () => {
     expect(() => parseManifest(manifest, 'devkit-30')).toThrow(/wrong one/)
     expect(parseManifest(manifest, 'devkit-38').board).toBe('devkit-38')
-  })
-})
-
-describe('screenWifi', () => {
-  const board = (line: string) => ({ source: 'board' as const, text: line })
-
-  it('follows the hotspot, a failed join and a restart', () => {
-    const lines = [
-      board('I (650) setup: hotspot on: join "ESPER-49F5C0" (no password), then open http://192.168.4.1/'),
-      board('I (9000) network: joining "penstamp"'),
-      board('W (12000) network: Wi-Fi "penstamp": wrong password (reason 15)'),
-      board('W (39000) network: couldn\'t join "penstamp": wrong password'),
-    ]
-    expect(screenWifi(lines)).toMatchObject({
-      hotspot: { name: 'ESPER-49F5C0', url: 'http://192.168.4.1/' },
-      network: 'penstamp',
-      connected: false,
-    })
-    expect(screenWifi(lines)?.problem).toBe("Couldn't join “penstamp”: wrong password.")
-
-    const later = [...lines, board('I (99000) setup: hotspot off')]
-    expect(screenWifi(later)?.hotspot).toBeNull()
-    expect(screenWifi([...later, board('rst:0x1 (POWERON_RESET),boot:0x17 (SPI_FAST_FLASH_BOOT)')])).toBeNull()
-  })
-
-  it('notices a drop', () => {
-    const lines = [
-      board('I (5671) network: on Wi-Fi at http://192.168.0.16/ (also http://esper-49f5c0.local/)'),
-      board('I (33111) wifi:state: run -> init (0x22c0)'),
-    ]
-    expect(screenWifi(lines)).toMatchObject({ connected: false, url: 'http://192.168.0.16/' })
   })
 })

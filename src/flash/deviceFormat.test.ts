@@ -2,8 +2,7 @@
 /**
  * The website and the player agree on the bytes. These tests compile the player's own C code
  * (firmware/main) on this computer and run it on exactly what the website produces: the media
- * image (header, CRC, GIF frames) and the Improv Serial messages. Skipped where there is no C
- * compiler.
+ * image (header, CRC, GIF frames). Skipped where there is no C compiler.
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
@@ -15,7 +14,6 @@ import { compressGif } from '../compress/gif.ts'
 import { STRENGTHS } from '../compress/strengths.ts'
 import { GIFEncoder, quantize, applyPalette } from 'gifenc'
 import { SCREEN } from '../screens.ts'
-import { encodeRpc, IMPROV_COMMAND, IMPROV_ERROR, IMPROV_STATE, ImprovParser } from './improv.ts'
 import { crc32, packMediaImage, readMediaHeader } from './mediaImage.ts'
 
 const root = process.cwd()
@@ -23,13 +21,11 @@ const firmware = join(root, 'firmware')
 const hasCompiler = spawnSync('cc', ['--version']).status === 0
 const work = mkdtempSync(join(tmpdir(), 'esper-device-'))
 const host = join(work, 'host')
-const improvHost = join(work, 'improv_host')
 
 beforeAll(() => {
   if (!hasCompiler) return
   const sources = ['main/gif_decoder.c', 'main/media_format.c'].map((file) => join(firmware, file))
   execFileSync('cc', ['-O2', '-I', join(firmware, 'main'), join(firmware, 'test/host.c'), ...sources, '-o', host])
-  execFileSync('cc', ['-I', join(firmware, 'main'), join(firmware, 'test/improv_host.c'), join(firmware, 'main/improv.c'), '-o', improvHost])
 })
 
 type HostResult = {
@@ -192,51 +188,5 @@ describe.skipIf(!hasCompiler)('website → player: media image', () => {
     newer[4] = 2
     expect(runHost(newer, 'newer').result).toEqual({ header: 2 })
     expect(packMediaImage('gif', encoded.bytes, { width: 320, height: 240 })[8]).toBe(64)
-  })
-})
-
-describe.skipIf(!hasCompiler)('website → player: Improv Serial', () => {
-  function talk(...packets: Uint8Array[]) {
-    const input = Buffer.concat([Buffer.from('boot noise\r\n'), ...packets.map((packet) => Buffer.from(packet))])
-    const run = spawnSync(improvHost, { input })
-    return new ImprovParser().push(new Uint8Array(run.stdout))
-  }
-
-  it('asks for the state, sends Wi-Fi details, and reads back the addresses', () => {
-    expect(talk(encodeRpc(IMPROV_COMMAND.state))).toEqual([{ type: 'state', state: IMPROV_STATE.ready }])
-
-    const joined = talk(encodeRpc(IMPROV_COMMAND.wifi, ['home', 'secret']))
-    expect(joined).toEqual([
-      { type: 'state', state: IMPROV_STATE.provisioning },
-      { type: 'state', state: IMPROV_STATE.provisioned },
-      {
-        type: 'result',
-        command: IMPROV_COMMAND.wifi,
-        strings: ['http://192.168.1.23/', 'http://esper-a1b2c3.local/'],
-      },
-    ])
-
-    const wrong = talk(encodeRpc(IMPROV_COMMAND.wifi, ['home', 'nope']))
-    expect(wrong).toContainEqual({ type: 'error', error: IMPROV_ERROR.unableToConnect })
-    expect(wrong.at(-1)).toEqual({ type: 'state', state: IMPROV_STATE.ready })
-
-    const info = talk(encodeRpc(IMPROV_COMMAND.info))
-    expect(info).toEqual([
-      {
-        type: 'result',
-        command: IMPROV_COMMAND.info,
-        strings: ['ESPER player', '1.0.0', 'ESP32', 'ESPER 1.9-inch screen'],
-      },
-    ])
-  })
-
-  it('finds packets split across reads and mixed with log lines', () => {
-    const reply = new Uint8Array(spawnSync(improvHost, { input: Buffer.from(encodeRpc(IMPROV_COMMAND.info)) }).stdout)
-    const noisy = Uint8Array.from([...Buffer.from('I (312) esper: hello\nIMPRO'), ...reply, ...Buffer.from('\nW (400) wifi\n')])
-    const parser = new ImprovParser()
-    const found = []
-    for (let at = 0; at < noisy.length; at += 7) found.push(...parser.push(noisy.subarray(at, at + 7)))
-    expect(found).toHaveLength(1)
-    expect(found[0]).toMatchObject({ type: 'result', command: IMPROV_COMMAND.info })
   })
 })

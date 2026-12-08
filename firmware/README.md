@@ -43,8 +43,7 @@ whole image, r then s). The public half is built in (`main/update_key.h`); the
 private half never leaves the machine that builds the website's copy (see
 below). The screen also refuses a player for another board, one that isn't
 this project, and one older than the version it runs, then restarts on it
-(rollback still applies). A board updated by radio from its hub refuses an
-older version too.
+(rollback still applies).
 
 **One network, for Boards only:** `POST /network` (or `wifi network
 ssid=..&password=..` over USB) saves a Wi-Fi network the screen joins as well,
@@ -55,37 +54,31 @@ A phone on the network then reaches each screen at its address there: the
 website opens one screen's page and asks it to call the others (a `target`
 of `http://ADDRESS`), and every screen answers CORS requests from pages served
 at a private IPv4 address (10/8, 172.16/12, 192.168/16; `wu_private_origin`),
-preflights included. A password is never sent by radio: a hub refuses to pass
-on any `wifi` command but `wifi?`. `wifi forget` clears it. The serial lines
+preflights included. The password only ever goes to a screen over its own
+Wi-Fi or USB, never by radio. `wifi forget` clears it. The serial lines
 are listed in `main/wifi_update.h`.
 
-**Several screens from one** (`CONFIG_ESPER_LINK`, on; off only in the older
-home-network mode below, since both use the one radio). The website's Boards
-page no longer uses this: it reaches every screen on one network instead
-(above). The link stays for Proximity, and its `link ...` commands still work
-over USB: the board they're sent to is the **hub**. Told to look for boards
-(`link add`), it looks for a minute, and a
-board held right next to it (heard at -45 dBm or stronger, a few centimetres)
-joins as its **child**: the two work out a shared key with X25519, and the child
-flashes green. The ESP32-C3 Super Mini's small antenna sends and hears about
-20 dB weaker than a DevKit's (`BOARD_ANTENNA_DB`), so each board says what its
-antenna costs in the handshake, and "right next to it" allows for both: -65 dBm
-for a C3 and a DevKit, -85 for two C3s. Two DevKits still need -45. From then on the hub can pass on any picture, text design,
-clock or shot counter to a child, run the shot counter's commands on it, and
-update its firmware, all through the hub by ESP-NOW: Wi-Fi frames straight from
-board to board on channel 1, with no router and no network joined. Every frame
-is signed (HMAC-SHA256) with the pair's key, so a child only obeys its own hub,
-and an old frame played back is refused. Pictures from the website reach the hub
-over USB in 1 KB pieces; firmware the hub copies to a child of the same board
-from its own flash, so it doesn't have to come over USB at all. The hub and its
-children are kept in NVS, so they survive a restart and a USB install. The
-"link ..." commands and the hub's answers are in `main/link.h`, the frames in
-`main/link_core.h`.
+**The radio between boards** (`CONFIG_ESPER_LINK`, on) is there for
+Proximity. It sends ESP-NOW frames: Wi-Fi frames straight from board to board
+on the screen's Wi-Fi channel, with no router. Two boards pair by working out a
+shared key with X25519, and their frames are signed (HMAC-SHA256) with it, so
+no other board can pass itself off as one of them. The frames are in
+`main/link_core.h`; over USB, `link ?` says the board's MAC and version, or
+that the radio is off (`main/link.h`).
 
-**Proximity** (with the link): two boards pair once on the website's
-Proximity page, held side by side like adding a board, and agree a key the
-same way. A board can pair with up to 8 others, whatever it shows, and as well
-as being a hub or a child. After that each one sends a short "I'm here" frame
+Players before 1.26.0 also had a **hub**: a board plugged in over USB passed
+pictures, commands and firmware by radio to boards it had added. The website
+stopped using it when Boards moved to one network, and 1.26.0 takes it out. A
+board that was a hub or one of its boards forgets that on its first start, and
+the hub's frames are dropped.
+
+**Proximity** (with the radio): two boards pair once on the website's
+Proximity page, held side by side: heard at -45 dBm or stronger, a few
+centimetres. The ESP32-C3 Super Mini's small antenna sends and hears about
+20 dB weaker than a DevKit's (`BOARD_ANTENNA_DB`), so each board says what its
+antenna costs when pairing, and "side by side" allows for both: -65 dBm for a
+C3 and a DevKit, -85 for two C3s. A board can pair with up to 8 others,
+whatever it shows. After that each one sends a short "I'm here" frame
 every second: its name, and how strongly it hears each of its boards, with a
 tag for each made with that pair's key, so only they can check it. Each board
 smooths what it hears, averages it with what the other says it hears, and
@@ -153,24 +146,11 @@ You don't need any of this to use the screen: the website builds nothing and
 installs the copy in `public/firmware/esper-1.9/`. This folder is for changing
 the player.
 
-**The older home-network mode** (`CONFIG_ESPER_WIFI`, off in
-`sdkconfig.defaults`, with `VITE_WIFI=true` on the website) is still in the
-code but not built. The screen's own Wi-Fi replaces it, and it can't run next
-to the radio link. With it on, the screen joins your home Wi-Fi instead:
-
-- The **first time**, the website installs everything over USB, then gives the
-  screen your Wi-Fi details with [Improv Serial](https://www.improv-wifi.com/serial/).
-  Or, with no USB: a screen with no Wi-Fi saved (or one it can't reach for a
-  while) opens a **setup hotspot** called `ESPER-XXXXXX`, with no password. Join
-  it on a phone or computer and a setup page opens (or go to
-  `http://192.168.4.1/`); pick your Wi-Fi and type the password. The page then
-  links to the website with the screen's address, and the hotspot turns off 90
-  seconds later.
-- **After that**, the website posts the picture to `POST /media` on your
-  Wi-Fi, straight from its own page (`web.c` answers CORS for the website's
-  addresses only). Browsers that won't allow that get a small page the screen
-  serves (`main/receiver.html`), which the website hands the picture to. The
-  screen saves it to its `media` partition and shows it straight away.
+**The older home-network mode** is gone from player 1.26.0: setting the screen
+up on your Wi-Fi over USB with [Improv Serial](https://www.improv-wifi.com/serial/)
+or a setup hotspot, then finding it by name and sending from its own page. The
+screen's own Wi-Fi and Boards replace it. Older players still put Improv
+packets in their USB log, and the website takes them out.
 
 ## Wiring
 
@@ -281,9 +261,7 @@ There are two player slots so a new version can be written into the spare one
 while the current one keeps running. With rollback on
 (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`), a new version that crashes before it
 has started goes back to the one before. A USB install always writes slot
-`ota_0` and resets `otadata`. A linked board's hub writes new firmware into its
-spare slot by radio, over frames only that hub can sign. An update over Wi-Fi
-also goes into the spare slot, and only when it's signed with the Kybernetics
+`ota_0` and resets `otadata`. An update over Wi-Fi goes into the spare slot, and only when it's signed with the Kybernetics
 update key and isn't older than the version running.
 
 To fit Wi-Fi updates in the 896 KB slot (which can't grow: boards updated
@@ -303,6 +281,7 @@ flag (a 640 KB factory app, ASH-33). It is not used yet.
 ```
 main/
 ├── main.c           start-up, the main loop, a playlist's pictures in turn
+├── version.h        the player's name and version
 ├── board.h          pins
 ├── screen.c         ST7789 set-up and drawing (esp_lcd, double-buffered DMA)
 ├── media.c          the media partition: check, draw, receive; GIF frames worked out a frame ahead
@@ -319,20 +298,19 @@ main/
 ├── guess_core.c     the game's rules, its gestures and its picture (plain C, tested on a computer)
 ├── bottle_screen.c  Spin the Bottle on the screen: the gyro's twists and tips, the website's spins and picks
 ├── bottle_core.c    the bottle's spin, truth or dare, and its picture (plain C, tested on a computer)
+├── link.c           the radio between boards (ESP-NOW) and its keys, for Proximity
+├── link_core.c      the radio's frames, SHA-256, HMAC and keys (plain C, tested on a computer)
+├── near.c           Proximity: pairing, "I'm here" frames and distances
+├── near_core.c      Proximity's distances and its radar screen (plain C, tested on a computer)
+├── near_screen.c    the radar screen on the board
 ├── usb_port.c       the USB serial port: UART0 through the DevKit's USB chip, or the C3's own USB
 ├── serial_cmd.c     "shots N", "shots drink N", "shots turn N", "shots place N", "shots?", "bottle spin|truth|dare", "imu ?" and "time MS OFFSET" from the website over USB
 ├── gif_decoder.c    streaming GIF decoder (plain C, tested on a computer)
-├── network.c        older home-network mode (off): Wi-Fi station, setup hotspot, mDNS name, Improv over USB
-├── dns.c            older home-network mode (off): answers every name while the setup hotspot is on
-├── setup.html       older home-network mode (off): the setup hotspot's page
-├── improv.c         Improv Serial (plain C, tested on a computer)
-├── web.c            older home-network mode (off): GET /, /info, /log; POST /media; CORS for the website
 ├── wifi_update.c    the screen's own Wi-Fi, always on: GET /, /info, /log, POST /serial, /media, /update (signed), /network
 ├── wifi_update_core.c a new screen's Wi-Fi card and its QR code, password, version and signature checks, form reading (plain C, tested on a computer)
 ├── update.html      the screen's page: the website asks it to make each call, from a new tab
 ├── update_key.h     the public half of the update key (tools/make_update_key.sh)
 ├── logbuf.c         keeps the last 8 KB of log for GET /log (reading it over Wi-Fi)
-├── receiver.html    older home-network mode (off): the fallback page for handing over a picture
 └── test_card.c      the colour test card
 ```
 
@@ -449,10 +427,11 @@ bootloader lines are still only on USB.
 ## Tests
 
 `npm test` at the top of the repo compiles `gif_decoder.c`, `media_format.c`,
-`scene_format.c`, `shots_core.c`, `improv.c` and `wifi_update_core.c` with your
-computer's C compiler (`test/host.c`, `test/scene_host.c`, `test/shots_host.c`,
-`test/improv_host.c`, `test/wifi_update_host.c`) and runs them on exactly what
-the website produces.
+`scene_format.c`, `shots_core.c`, `link_core.c` and `wifi_update_core.c` with
+your computer's C compiler (`test/host.c`, `test/scene_host.c`,
+`test/shots_host.c`, `test/link_host.c`, `test/wifi_update_host.c`) and runs
+them on exactly what the website produces. `test/link_sim` runs several
+boards' real radio and Proximity code as separate processes.
 
 ## If the picture looks wrong
 
@@ -475,14 +454,12 @@ open **ESPER screen**, change one setting, and build and flash again.
 ## Not checked on a real board yet
 
 This builds cleanly with ESP-IDF v6.1, and the GIF decoder, media header and
-Improv Serial are tested on a computer against what the website sends. It has
+radio frames are tested on a computer against what the website sends. It has
 not run on hardware. These parts are best guesses until it does:
 
 - **Colour order, invert and the 35-column offset.** RGB with colours inverted
   is what most 1.9-inch IPS ST7789 screens need.
 - **JPEG drawing**, which uses the ROM decoder and can't run on a computer.
-- **The older home-network mode and its receiving page**, which were tested in
-  Chrome against a stand-in for the screen running on a computer.
 - **The screen's own Wi-Fi.** It builds, and its card, password, version and
   signature checks, and the build's signing are tested on a computer, and a C3
   boots 1.24.0 and answers `wifi?` with its name and password. Not yet tried
@@ -492,6 +469,4 @@ not run on hardware. These parts are best guesses until it does:
 - **The ESP32-C3 Super Mini build.** It builds, but hasn't run on a C3: the
   website's commands over the C3's own USB, restarting it from the website,
   and how fast it draws at 160 MHz on one core (the shot counter draws on one
-  core instead of two) are untested. With the old home-network build
-  (`CONFIG_ESPER_WIFI`) turned on, the C3's player is about 63 KB too big for
-  its 896 KB slot.
+  core instead of two) are untested.

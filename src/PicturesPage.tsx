@@ -150,24 +150,16 @@ export default function PicturesPage({ page = 'pictures' }: { page?: 'pictures' 
             <FlashPanel
               state={flash.state}
               blocked={flashBlocked}
-              screenUrl={flash.device?.url ?? null}
-              connect={flash.connect}
-              onConnect={flash.connectScreen}
-              onKeepAddress={flash.keepAddress}
-              onForgetScreen={flash.forgetScreen}
               usbAvailable={flash.usbAvailable}
               board={flash.board}
               onChooseBoard={flash.chooseBoard}
               onStartWifi={flash.startWifi}
               onStartUsb={flash.startUsb}
               onStartLinked={flash.startLinked}
-              onStartScreenPage={flash.startScreenPage}
               onDismiss={flash.dismiss}
-              onSubmitWifi={(ssid, password) => void flash.submitWifi(ssid, password)}
-              onSkipWifi={flash.skipWifi}
               ownWifi={flash.ownWifi}
             />
-            {flash.usbAvailable || flash.device ? (
+            {flash.usbAvailable ? (
               <SerialPanel
                 log={flash.log}
                 expected={flash.expected}
@@ -176,12 +168,7 @@ export default function PicturesPage({ page = 'pictures' }: { page?: 'pictures' 
                 onWatch={flash.watchSerial}
                 onRestart={flash.restartScreen}
                 onStop={flash.stopSerial}
-                knownUrl={flash.device?.url ?? null}
-                onUseScreen={flash.useScreen}
                 usbAvailable={flash.usbAvailable}
-                wifiLog={flash.wifiLog}
-                onWatchWifi={flash.startWifiLog}
-                onStopWifi={flash.stopWifiLog}
               />
             ) : null}
           </div>

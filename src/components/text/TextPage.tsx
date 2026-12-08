@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
-import { wifiEnabled } from '../../features.ts'
 import type { FlashSource } from '../../flash/deviceAsset.ts'
-import { SCENE_PLAYER_VERSION, SCENE_TYPE } from '../../flash/mediaImage.ts'
+import { SCENE_TYPE } from '../../flash/mediaImage.ts'
 import { busy as flashBusy, useFlash } from '../../flash/useFlash.ts'
 import { formatBytes, mediaBudget } from '../../flashLayout.ts'
 import { SCREEN, SCREEN_ID } from '../../screens.ts'
@@ -425,30 +424,17 @@ export default function TextPage() {
           <FlashPanel
             state={flash.state}
             blocked={empty ? 'Add some text or a picture first.' : null}
-            screenUrl={flash.device?.url ?? null}
-            connect={flash.connect}
-            onConnect={flash.connectScreen}
-            onKeepAddress={flash.keepAddress}
-            onForgetScreen={flash.forgetScreen}
             usbAvailable={flash.usbAvailable}
             board={flash.board}
             onChooseBoard={flash.chooseBoard}
             onStartWifi={flash.startWifi}
             onStartUsb={flash.startUsb}
             onStartLinked={flash.startLinked}
-            onStartScreenPage={flash.startScreenPage}
             onDismiss={flash.dismiss}
-            onSubmitWifi={(ssid, password) => void flash.submitWifi(ssid, password)}
-            onSkipWifi={flash.skipWifi}
             ownWifi={flash.ownWifi}
           />
           {/* A USB send installs the newest player, so only Wi-Fi sends can meet an old one. */}
-          {wifiEnabled() ? (
-            <p className="helper text-page__player-note">
-              Text designs need the screen’s player {SCENE_PLAYER_VERSION} or newer. If yours is older, send once over USB to update it.
-            </p>
-          ) : null}
-          {flash.usbAvailable || flash.device ? (
+          {flash.usbAvailable ? (
             <SerialPanel
               log={flash.log}
               expected={flash.expected}
@@ -457,12 +443,7 @@ export default function TextPage() {
               onWatch={flash.watchSerial}
               onRestart={flash.restartScreen}
               onStop={flash.stopSerial}
-              knownUrl={flash.device?.url ?? null}
-              onUseScreen={flash.useScreen}
               usbAvailable={flash.usbAvailable}
-              wifiLog={flash.wifiLog}
-              onWatchWifi={flash.startWifiLog}
-              onStopWifi={flash.stopWifiLog}
             />
           ) : null}
         </div>

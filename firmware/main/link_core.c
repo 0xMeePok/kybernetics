@@ -154,19 +154,31 @@ void link_hmac_final(link_hmac_t *m, uint8_t out[32])
 
 // ---- Keys and frames ----
 
-void link_derive_key(const uint8_t secret[32], const uint8_t hub_mac[LINK_MAC_LEN],
-                     const uint8_t child_mac[LINK_MAC_LEN], const uint8_t hub_pub[LINK_PUB_LEN],
-                     const uint8_t child_pub[LINK_PUB_LEN], uint8_t key[LINK_KEY_LEN])
+static void link_put_u32(uint8_t *p, uint32_t v)
+{
+    for (int i = 0; i < 4; i++) {
+        p[i] = (uint8_t)(v >> (8 * i));
+    }
+}
+
+static uint32_t link_get_u32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+void link_derive_key(const uint8_t secret[32], const uint8_t a_mac[LINK_MAC_LEN],
+                     const uint8_t b_mac[LINK_MAC_LEN], const uint8_t a_pub[LINK_PUB_LEN],
+                     const uint8_t b_pub[LINK_PUB_LEN], uint8_t key[LINK_KEY_LEN])
 {
     static const char LABEL[] = "esper-link 1";
     link_sha256_t s;
     link_sha256_init(&s);
     link_sha256_update(&s, LABEL, sizeof(LABEL) - 1);
     link_sha256_update(&s, secret, 32);
-    link_sha256_update(&s, hub_mac, LINK_MAC_LEN);
-    link_sha256_update(&s, child_mac, LINK_MAC_LEN);
-    link_sha256_update(&s, hub_pub, LINK_PUB_LEN);
-    link_sha256_update(&s, child_pub, LINK_PUB_LEN);
+    link_sha256_update(&s, a_mac, LINK_MAC_LEN);
+    link_sha256_update(&s, b_mac, LINK_MAC_LEN);
+    link_sha256_update(&s, a_pub, LINK_PUB_LEN);
+    link_sha256_update(&s, b_pub, LINK_PUB_LEN);
     link_sha256_final(&s, key);
 }
 
@@ -221,13 +233,13 @@ size_t link_sign(const uint8_t key[LINK_KEY_LEN], const uint8_t from[LINK_MAC_LE
 // Offers go to anyone, and a presence frame carries a tag for each board it's for.
 static bool signed_type(uint8_t type)
 {
-    return type != LINK_OFFER && type != LINK_PAIR && type != LINK_PRESENCE;
+    return type != LINK_PAIR && type != LINK_PRESENCE;
 }
 
 bool link_frame_parse(const uint8_t *frame, size_t len, link_frame_t *out)
 {
     if (len < LINK_HEADER_LEN || len > LINK_FRAME_MAX || frame[0] != 'E' || frame[1] != 'L' ||
-        frame[2] != LINK_VERSION || frame[3] < LINK_OFFER || frame[3] > LINK_PRESENCE) {
+        frame[2] != LINK_VERSION || frame[3] < LINK_PAIR || frame[3] > LINK_PRESENCE) {
         return false;
     }
     size_t tag = signed_type(frame[3]) ? LINK_TAG_LEN : 0;
@@ -253,54 +265,7 @@ bool link_verify(const uint8_t key[LINK_KEY_LEN], const uint8_t from[LINK_MAC_LE
     return link_tag_equal(tag, frame + len - LINK_TAG_LEN);
 }
 
-link_seq_t link_seq_check(uint32_t last, uint32_t seq)
-{
-    if (seq == last) {
-        return LINK_SEQ_AGAIN;
-    }
-    return seq > last ? LINK_SEQ_NEW : LINK_SEQ_OLD;
-}
-
 // ---- Small helpers ----
-
-void link_put_u16(uint8_t *p, uint16_t v)
-{
-    p[0] = (uint8_t)v;
-    p[1] = (uint8_t)(v >> 8);
-}
-
-void link_put_u32(uint8_t *p, uint32_t v)
-{
-    for (int i = 0; i < 4; i++) {
-        p[i] = (uint8_t)(v >> (8 * i));
-    }
-}
-
-void link_put_u64(uint8_t *p, uint64_t v)
-{
-    for (int i = 0; i < 8; i++) {
-        p[i] = (uint8_t)(v >> (8 * i));
-    }
-}
-
-uint16_t link_get_u16(const uint8_t *p)
-{
-    return (uint16_t)(p[0] | p[1] << 8);
-}
-
-uint32_t link_get_u32(const uint8_t *p)
-{
-    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
-}
-
-uint64_t link_get_u64(const uint8_t *p)
-{
-    uint64_t v = 0;
-    for (int i = 7; i >= 0; i--) {
-        v = v << 8 | p[i];
-    }
-    return v;
-}
 
 void link_put_text(uint8_t *field, size_t size, const char *text)
 {

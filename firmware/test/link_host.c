@@ -3,10 +3,9 @@
 //
 //   link_host sha256 HEX
 //   link_host hmac KEY_HEX MESSAGE_HEX
-//   link_host derive SECRET_HEX HUB_MAC CHILD_MAC HUB_PUB_HEX CHILD_PUB_HEX
+//   link_host derive SECRET_HEX A_MAC B_MAC A_PUB_HEX B_PUB_HEX
 //   link_host sign KEY_HEX FROM_MAC TO_MAC TYPE SEQ NONCE PAYLOAD_HEX
 //   link_host verify KEY_HEX FROM_MAC TO_MAC FRAME_HEX
-//   link_host seq LAST SEQ
 //   link_host text SIZE TEXT
 //   link_host mac TEXT
 //
@@ -65,13 +64,13 @@ int main(int argc, char **argv)
         link_hmac_final(&m, out);
         print_hex(out, 32);
     } else if (strcmp(job, "derive") == 0 && argc == 7) {
-        uint8_t hub[LINK_MAC_LEN], child[LINK_MAC_LEN];
+        uint8_t a[LINK_MAC_LEN], b[LINK_MAC_LEN];
         from_hex(argv[2], s_buf[0]);
-        mac(argv[3], hub);
-        mac(argv[4], child);
+        mac(argv[3], a);
+        mac(argv[4], b);
         from_hex(argv[5], s_buf[1]);
         from_hex(argv[6], s_buf[2]);
-        link_derive_key(s_buf[0], hub, child, s_buf[1], s_buf[2], out);
+        link_derive_key(s_buf[0], a, b, s_buf[1], s_buf[2], out);
         print_hex(out, 32);
     } else if (strcmp(job, "sign") == 0 && argc == 9) {
         uint8_t from[LINK_MAC_LEN], to[LINK_MAC_LEN];
@@ -96,15 +95,12 @@ int main(int argc, char **argv)
         link_frame_t f;
         if (!link_frame_parse(s_buf[1], len, &f)) {
             printf("not a frame\n");
-        } else if (f.type != LINK_OFFER && !link_verify(s_buf[0], from, to, s_buf[1], len)) {
+        } else if (f.type != LINK_PAIR && f.type != LINK_PRESENCE && !link_verify(s_buf[0], from, to, s_buf[1], len)) {
             printf("bad tag\n");
         } else {
             printf("ok %u %u %u ", f.type, (unsigned)f.seq, (unsigned)f.nonce);
             print_hex(f.payload, f.payload_len);
         }
-    } else if (strcmp(job, "seq") == 0 && argc == 4) {
-        link_seq_t s = link_seq_check((uint32_t)strtoul(argv[2], NULL, 10), (uint32_t)strtoul(argv[3], NULL, 10));
-        printf("%s\n", s == LINK_SEQ_NEW ? "new" : s == LINK_SEQ_AGAIN ? "again" : "old");
     } else if (strcmp(job, "text") == 0 && argc == 4) {
         size_t size = (size_t)atoi(argv[2]);
         char back[256];

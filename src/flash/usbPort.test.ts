@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest'
-import { ImprovLink, releasePort } from './usb.ts'
+import { UsbLink, releasePort } from './usb.ts'
 
 /** A port that refuses to open twice, like the browser's. */
 function fakePort() {
@@ -38,8 +38,8 @@ describe('opening a screen that is already open', () => {
     const port = fakePort()
     const serial = port as unknown as SerialPort
     let firstClosed = false
-    await ImprovLink.open(serial, { onClose: () => (firstClosed = true) })
-    const second = await ImprovLink.open(serial)
+    await UsbLink.open(serial, { onClose: () => (firstClosed = true) })
+    const second = await UsbLink.open(serial)
     expect(port.opens).toBe(2)
     expect(port.isOpen()).toBe(true)
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -51,14 +51,14 @@ describe('opening a screen that is already open', () => {
   it('closes and tries once more when the port is open but nothing here knows of it', async () => {
     const port = fakePort()
     await port.open()
-    const link = await ImprovLink.open(port as unknown as SerialPort)
+    const link = await UsbLink.open(port as unknown as SerialPort)
     expect(port.opens).toBe(2)
     await link.close()
   })
 
   it('lets go of the port before a USB install', async () => {
     const port = fakePort()
-    await ImprovLink.open(port as unknown as SerialPort)
+    await UsbLink.open(port as unknown as SerialPort)
     await releasePort(port as unknown as SerialPort)
     expect(port.isOpen()).toBe(false)
   })

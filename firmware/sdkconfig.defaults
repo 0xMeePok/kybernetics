@@ -17,20 +17,16 @@ CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 # A new player version that doesn't start properly goes back to the one before.
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
-# The old home-network build (web.c, network.c): off. It turns the radio link
-# and the screen's own Wi-Fi off.
-CONFIG_ESPER_WIFI=n
-
 # The screen's own Wi-Fi, always on: a phone sends pictures, commands and
 # signed firmware through it, with no cable (main/wifi_update.h).
 CONFIG_ESPER_WIFI_UPDATE=y
 
-# Several screens run from one, by radio between boards (ESP-NOW, no router).
+# The radio between boards, for Proximity (ESP-NOW, no router).
 CONFIG_ESPER_LINK=y
 
-# Wi-Fi, when on: a station on the home network, plus a setup hotspot when there isn't one.
+# The screen's own Wi-Fi is an access point, plus a station for Boards' shared network.
 CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y
-# Phones send long headers when they check for a sign-in page on the hotspot.
+# Phones send long headers when they check for a sign-in page on its Wi-Fi.
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
 CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
 CONFIG_LWIP_IPV6=n

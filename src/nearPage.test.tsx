@@ -99,14 +99,12 @@ function fakeDriver(): FlashDriver {
       usbImage = firmware.parts.at(-1)!.data
       onProgress(1)
     },
-    openImprov: async (_port, options) => {
+    openUsb: async (_port, options) => {
       const encoder = new TextEncoder()
       board = new FakeNear((line) => options.onText?.(encoder.encode(line)))
       Object.assign(board, setup)
       return {
         restart: async () => {},
-        waitForPlayer: async () => [],
-        joinWifi: async () => [],
         close: async () => {},
         sendLine: (text: string) => board.sendLine(text),
         sendBytes: async () => {},

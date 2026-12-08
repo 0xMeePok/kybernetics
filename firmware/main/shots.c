@@ -15,10 +15,6 @@
 #include "nvs.h"
 #include "screen.h"
 #include "shots_core.h"
-#if CONFIG_ESPER_LINK
-#include <stdio.h>
-#include "link.h"
-#endif
 
 static const char *TAG = "shots";
 
@@ -105,27 +101,15 @@ static void load_saved(int *count, int *drink, int *turn, int *place)
     nvs_close(nvs);
 }
 
-// The count and look go in the log for the website, and on a linked board to
-// its hub, which passes them on.
+// The count and look go in the log for the website.
 static void log_count(const char *how)
 {
     ESP_LOGI(TAG, "count %d%s", s_shots->count, how);
-#if CONFIG_ESPER_LINK
-    char text[40];
-    snprintf(text, sizeof(text), "shots: count %d%s", s_shots->count, how);
-    link_note(text);
-#endif
 }
 
 static void log_look(void)
 {
     ESP_LOGI(TAG, "drink %s, turn %d, place %s", DRINK_NAMES[s_shots->drink], s_shots->turn, PLACE_NAMES[s_place]);
-#if CONFIG_ESPER_LINK
-    char text[64];
-    snprintf(text, sizeof(text), "shots: drink %s, turn %d, place %s", DRINK_NAMES[s_shots->drink], s_shots->turn,
-             PLACE_NAMES[s_place]);
-    link_note(text);
-#endif
 }
 
 

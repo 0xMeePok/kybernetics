@@ -33,12 +33,10 @@ function fakeDriver(): FlashDriver {
       written = firmware.parts.at(-1)!.data
       onProgress(1)
     },
-    openImprov: async (_port, options) => {
+    openUsb: async (_port, options) => {
       screenSays = (text) => options.onText?.(new TextEncoder().encode(text))
       return {
         restart: async () => {},
-        waitForPlayer: async () => [],
-        joinWifi: async () => [],
         close: async () => {},
         sendLine: async (text: string) => {
           sent.push(text)

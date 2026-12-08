@@ -13,6 +13,7 @@ import { encode } from 'uqr'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { networkProblem, parseOwnWifi, screenWifiAddress } from './screenWifi.ts'
 import { loadPlayer, ownWifiName, takesWifiUpdates, WIFI_UPDATE_VERSION } from './wifiUpdate.ts'
+import { wifiQrText } from '../link/ownWifi.ts'
 
 const firmware = join(process.cwd(), 'firmware')
 const hasCompiler = spawnSync('cc', ['--version']).status === 0
@@ -105,6 +106,15 @@ describe.skipIf(!hasCompiler)('the QR code a new screen shows', () => {
     expect(ask('wifiqr My;Net|pa:ss,wo\\rd"')[0]).toBe('WIFI:T:WPA;S:My\\;Net;P:pa\\:ss\\,wo\\\\rd\\";;')
   })
 
+  it('is the same text the website’s Wi-Fi page draws', () => {
+    for (const [name, password] of [
+      ['ESPER-A1B2C3', '482177305512'],
+      ['My;Net', 'pa:ss,wo\\rd"'],
+    ] as const) {
+      expect(wifiQrText({ name, password })).toBe(ask(`wifiqr ${name}|${password}`)[0])
+    }
+  })
+
   it('draws every module as the reference does, with each mask', () => {
     for (let mask = 0; mask < 8; mask++) {
       const screen = screenQr(details, mask)
@@ -149,6 +159,33 @@ describe.skipIf(!hasCompiler)('what the screen accepts', () => {
     const body = page.match(/function allowed\(origin\) \{([\s\S]*?)\n {2}\}/)![1]!
     const allowed = new Function('origin', body) as (origin: string) => boolean
     expect(origins.map(([origin]) => allowed(origin))).toEqual(origins.map(([, ok]) => ok))
+  })
+
+  it('answers other screens’ pages on a private network only (as update.html’s peer() checks), for Boards', () => {
+    const origins: [string, boolean][] = [
+      ['http://172.20.10.3', true],
+      ['http://192.168.1.20', true],
+      ['http://10.0.0.7:8080', true],
+      ['http://172.31.255.254', true],
+      ['http://192.168.4.1', true],
+      ['http://172.32.0.1', false],
+      ['http://172.15.0.1', false],
+      ['http://8.8.8.8', false],
+      ['https://192.168.1.20', false],
+      ['http://192.168.1.256', false],
+      ['http://192.168.01.2', false],
+      ['http://192.168.1', false],
+      ['http://192.168.1.2.evil.com', false],
+      ['http://192.168.1.2:', false],
+      ['https://kybernetics.vercel.app', false],
+      ['null', false],
+    ]
+    expect(ask(...origins.map(([origin]) => `peer ${origin}`))).toEqual(origins.map(([, ok]) => (ok ? '1' : '0')))
+
+    const page = readFileSync(join(firmware, 'main/update.html'), 'utf8')
+    const body = page.match(/function peer\(target\) \{([\s\S]*?)\n {2}\}/)![1]!
+    const peer = new Function('target', body) as (target: string) => boolean
+    expect(origins.map(([origin]) => peer(origin))).toEqual(origins.map(([, ok]) => ok))
   })
 
   it('reads the network the site sends back to the same name and password', () => {

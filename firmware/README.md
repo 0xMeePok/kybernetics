@@ -32,8 +32,10 @@ The phone joins it and the website opens the screen's own page,
 `http://192.168.4.1/` (`main/update.html`), in a new tab, and asks it with
 `postMessage` to make each call: `GET /info`, `GET /log`, `POST /serial`
 (lines and `link data` bytes, read just as USB's are), `POST /media` (a
-picture) and `POST /update`. So pictures, commands, the Boards hub and
-Proximity all work from a phone, exactly as over USB.
+picture) and `POST /update`. So pictures, commands, Boards and Proximity
+all work from a phone, exactly as over USB. `GET /info` includes the own
+Wi-Fi's password only when asked over that Wi-Fi (the asker's address is in the
+screen's own 192.168.4.x range), so the website can keep it for its Wi-Fi page.
 
 **Signed updates:** `POST /update?board=ID&sig=HEX` takes the player only when
 it's signed with the Kybernetics update key (ECDSA P-256 over SHA-256 of the
@@ -49,20 +51,26 @@ ssid=..&password=..` over USB) saves a Wi-Fi network the screen joins as well,
 whenever it's in range, retrying less often each time, and not while a phone is
 on its own Wi-Fi. Joining moves the screen (and the radio link) to that
 network's channel, so every screen in a group joins the same network, or none.
-A phone on the network then reaches each screen at its address there. A
-password is never sent by radio: a hub refuses to pass on any `wifi` command
-but `wifi?`. `wifi forget` clears it. The serial lines are listed in
-`main/wifi_update.h`.
+A phone on the network then reaches each screen at its address there: the
+website opens one screen's page and asks it to call the others (a `target`
+of `http://ADDRESS`), and every screen answers CORS requests from pages served
+at a private IPv4 address (10/8, 172.16/12, 192.168/16; `wu_private_origin`),
+preflights included. A password is never sent by radio: a hub refuses to pass
+on any `wifi` command but `wifi?`. `wifi forget` clears it. The serial lines
+are listed in `main/wifi_update.h`.
 
 **Several screens from one** (`CONFIG_ESPER_LINK`, on; off only in the older
-home-network mode below, since both use the one radio): the board plugged into the website is the
-**hub**. On the website's Boards page it looks for boards for a minute, and a
+home-network mode below, since both use the one radio). The website's Boards
+page no longer uses this: it reaches every screen on one network instead
+(above). The link stays for Proximity, and its `link ...` commands still work
+over USB: the board they're sent to is the **hub**. Told to look for boards
+(`link add`), it looks for a minute, and a
 board held right next to it (heard at -45 dBm or stronger, a few centimetres)
 joins as its **child**: the two work out a shared key with X25519, and the child
 flashes green. The ESP32-C3 Super Mini's small antenna sends and hears about
 20 dB weaker than a DevKit's (`BOARD_ANTENNA_DB`), so each board says what its
 antenna costs in the handshake, and "right next to it" allows for both: -65 dBm
-for a C3 and a DevKit, -85 for two C3s. Two DevKits still need -45. From then on the website can send any picture, text design,
+for a C3 and a DevKit, -85 for two C3s. Two DevKits still need -45. From then on the hub can pass on any picture, text design,
 clock or shot counter to a child, run the shot counter's commands on it, and
 update its firmware, all through the hub by ESP-NOW: Wi-Fi frames straight from
 board to board on channel 1, with no router and no network joined. Every frame

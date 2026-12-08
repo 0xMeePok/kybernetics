@@ -100,6 +100,12 @@ bool wu_hex_bytes(const char *hex, uint8_t *out, size_t n);
 // localhost while developing. Keep in step with allowed() in update.html.
 bool wu_allowed_origin(const char *origin);
 
+// True for another screen's page on the same network: "http://" and a
+// private IPv4 address (10.x, 172.16-31.x, 192.168.x), with an optional port.
+// Screens answer those, so one screen's page reaches all of them (Boards).
+// Keep in step with peer() in update.html.
+bool wu_private_origin(const char *origin);
+
 // Decodes a form value in place: "+" is a space and "%41" is "A".
 void wu_form_decode(char *s);
 

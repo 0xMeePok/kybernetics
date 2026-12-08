@@ -8,8 +8,7 @@
 }
 
 .boards-page > .panel,
-.boards-page > .serial,
-.boards-page > .update-fallback {
+.boards-page > .serial {
   box-sizing: border-box;
   width: 100%;
   max-width: 720px;
@@ -24,10 +23,6 @@
 
 .boards-page p {
   margin: 0;
-}
-
-.boards-hub__connect {
-  justify-self: start;
 }
 
 .boards-hub__actions,
@@ -166,40 +161,3 @@
   line-height: 22px;
 }
 
-.boards-add__looking {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 12px;
-  border-radius: var(--radius-control);
-  background: var(--color-selected);
-}
-
-.boards-child__update {
-  width: auto;
-  min-height: 0;
-}
-
-/* The fallback's boards to update by radio. */
-.boards-radio {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.boards-radio__item {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 12px;
-  border: var(--line) solid var(--color-line);
-}
-
-.boards-radio__item .flash__status {
-  align-self: stretch;
-}

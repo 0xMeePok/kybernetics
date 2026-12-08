@@ -2,7 +2,6 @@ import { useId, useState, type ReactNode } from 'react'
 import { boardFor, boards, isBoardId, type BoardId } from '../../boards.ts'
 import { needsChromeMessage, problemFor, problemMessage } from '../../flash/copy.ts'
 import type { useFlash } from '../../flash/useFlash.ts'
-import { navigate } from '../../route.ts'
 import WifiUpdateDialog from './WifiUpdateDialog.tsx'
 import '../flash-panel.css'
 import '../board-screen.css'
@@ -159,46 +158,4 @@ function UsbStatus({ job }: { job: UsbJob }) {
     )
   }
   return null
-}
-
-/**
- * The last thing on a page: the radio link, for when Wi-Fi and USB don't work. Closed until opened.
- */
-export function FallbackMethod({ children }: { children: ReactNode }) {
-  return (
-    <details className="update-fallback">
-      <summary>
-        Fallback method: update by radio link
-        <span className="helper">Only if updating over Wi-Fi and USB didn’t work for you.</span>
-      </summary>
-      <div className="update-fallback__body">{children}</div>
-    </details>
-  )
-}
-
-/** How the radio link updates a screen, in plain words, for pages other than Boards (where it's done). */
-export function RadioSteps() {
-  return (
-    <>
-      <p>
-        One of your screens stays plugged in to this computer and passes the update on by radio to another screen nearby. No Wi-Fi
-        needed, but you need two screens, and it’s slower.
-      </p>
-      <ol className="update-list">
-        <li>Make sure the screen you’ll plug in is up to date first (update it over USB above).</li>
-        <li>Plug that screen in to this computer with a USB cable, and switch on the one you want to update.</li>
-        <li>
-          On the Boards page, click “Connect to it”. Then click “Look for boards” and hold the two screens right next to each other
-          until the other one flashes green. You only do this once.
-        </li>
-        <li>
-          At the bottom of the Boards page, open “Fallback method: update by radio link” and click “Update by radio” next to the
-          screen. Keep the two within a few metres of each other until it says it’s done.
-        </li>
-      </ol>
-      <button type="button" className="button button-file" onClick={() => navigate('boards')}>
-        Go to the Boards page
-      </button>
-    </>
-  )
 }

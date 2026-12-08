@@ -12,12 +12,15 @@ import { readOnScreen, reconcileOnScreen, saveOnScreen, type OnScreen } from './
 import { LineBuffer, MAX_LOG_LINES, reportedPicture, type Expected, type LogLine } from './serialLog.ts'
 import { choosePort, hasWebSerial, ImprovLink, writeOverUsb, type LinkOptions } from './usb.ts'
 import { findScreen, openScreenWindow, readLog, screenAddress, sendInPage, sendOverWifi, WifiError } from './wifi.ts'
-import { currentScreenWifi, parseOwnWifi, useScreenWifi, type OwnWifi, type ScreenWifi } from './screenWifi.ts'
-import { Hub, hubReady, type HubPort } from '../link/hub.ts'
-import { updateLinkedBoard } from '../link/linked.ts'
-import type { LinkedBoard } from '../link/hubLines.ts'
+import { currentScreenWifi, onSharedNetwork, parseOwnWifi, useScreenWifi, type OwnWifi, type ScreenWifi } from './screenWifi.ts'
+import { hubReady, type HubPort } from '../link/hub.ts'
+import { networkScreensNow, updateLinkedBoard, type NetworkScreen } from '../link/linked.ts'
+import { rememberOwnWifi } from '../link/ownWifi.ts'
 
-/** USB to this board, Wi-Fi to this board, or by radio through this board to the boards it added. */
+/** Commands to the other screens on the shared network (Boards). */
+export type ScreenNetwork = { command: (mac: string, line: string) => Promise<void> }
+
+/** USB to this screen, Wi-Fi to this screen, or to other screens on the shared network. */
 export type FlashRoute = 'usb' | 'wifi' | 'link'
 
 export type FlashState =
@@ -31,7 +34,7 @@ export type FlashState =
   | { phase: 'restarting' }
   | { phase: 'wifi-setup'; failed: boolean }
   | { phase: 'joining' }
-  /** `linked`: this board over USB after that many linked boards by radio. */
+  /** `linked`: this screen after that many others (over the shared network). */
   | { phase: 'done'; route: FlashRoute; wifi: boolean; linked?: number }
   | { phase: 'error'; route: FlashRoute; problem: FlashProblem; detail?: string }
 
@@ -204,6 +207,11 @@ export function useFlash({ screen, budget, source, identity, brightness }: Optio
     return null
   }, [log])
 
+  // Kept for the Wi-Fi page, to join this screen again.
+  useEffect(() => {
+    if (ownWifi) rememberOwnWifi(ownWifi)
+  }, [ownWifi])
+
   // The screen's own log has the final say: it reports the CRC of the picture it stored.
   useEffect(() => {
     const reported = reportedPicture(log)
@@ -311,7 +319,7 @@ export function useFlash({ screen, budget, source, identity, brightness }: Optio
   /**
    * First set-up, or whenever Wi-Fi isn't working: the whole install over USB. `given` is the port
    * the board is already open on, so the device list isn't asked for again; `linked`, how many
-   * linked boards got it by radio first.
+   * other screens got it first.
    */
   async function sendOverUsb(given: SerialPort | null = null, linked = 0) {
     const done = (wifi: boolean): FlashState => ({ phase: 'done', route: 'usb', wifi, ...(linked ? { linked } : {}) })
@@ -479,42 +487,46 @@ export function useFlash({ screen, budget, source, identity, brightness }: Optio
     return true
   }
 
-  /** The hub on the open USB link, opening it first if need be. Null when no board was picked. */
-  async function connectHub(): Promise<Hub | null> {
-    if (!(await ensureLink())) return null
-    const port = hubPort()
-    return port ? new Hub(port) : null
+  /** The other screens on the shared network, through the screen this page reaches there; null when it reaches none. */
+  function network(): ScreenNetwork | null {
+    const bridge = currentScreenWifi()
+    if (!onSharedNetwork(bridge)) return null
+    return {
+      command: async (mac, line) => {
+        const screen = networkScreensNow().find((item) => item.mac === mac)
+        if (screen) await bridge.peer(screen.address).sendLine(line)
+      },
+    }
   }
 
   /**
-   * By radio through the board plugged in to the boards it added, one after another. With `last`
-   * false, more follows (this board over USB), so it doesn't say it's done. True if it all went.
+   * Straight to each of `to` on the shared network, one after another, through the screen this
+   * page reaches there. With `last` false, more follows (this screen), so it doesn't say it's done.
+   * True if it all went.
    */
-  async function sendThroughHub(to: LinkedBoard[], last = true): Promise<boolean> {
-    const driver = activeDriver
-    if (!driver.hasWebSerial() && !currentScreenWifi()) {
-      setState({ phase: 'error', route: 'link', problem: 'no-serial' })
+  async function sendOverNetwork(to: NetworkScreen[], last = true): Promise<boolean> {
+    const bridge = currentScreenWifi()
+    if (!onSharedNetwork(bridge)) {
+      setState({ phase: 'error', route: 'link', problem: 'no-network' })
       return false
     }
+    let current: NetworkScreen | null = null
     try {
-      const hub = await connectHub()
-      if (!hub) {
-        setState({ phase: 'idle' })
-        return false
-      }
       setState({ phase: 'preparing', route: 'link' })
-      const image = await prepareImage(driver, false)
+      const image = await prepareImage(activeDriver, false)
       const header = readMediaHeader(image)
       for (const [index, board] of to.entries()) {
+        current = board
         const progress = (fraction: number) =>
           setState({ phase: 'sending', route: 'link', fraction: (index + fraction) / to.length, to: board.name })
         progress(0)
-        await hub.sendMedia(board.mac, image, progress)
-        if (header) updateLinkedBoard(board.mac, { on: true, kind: null, crc32: header.crc32, length: header.length })
+        await bridge.peer(board.address).sendMedia(image, progress)
+        updateLinkedBoard(board.mac, { on: true, ...(header ? { kind: null, crc32: header.crc32, length: header.length } : {}) })
       }
       if (last) setState({ phase: 'done', route: 'link', wifi: false })
       return true
     } catch (error) {
+      if (current) updateLinkedBoard(current.mac, { on: false })
       fail('link', error)
       return false
     }
@@ -532,8 +544,11 @@ export function useFlash({ screen, budget, source, identity, brightness }: Optio
     }
   }
 
-  /** To the screen connected over its own Wi-Fi (screenWifi.ts): what the phone does. */
-  async function sendOverScreenWifi(to: ScreenWifi) {
+  /**
+   * To the screen connected over its own Wi-Fi (screenWifi.ts): what the phone does. `linked`: how
+   * many other screens got it first, over the shared network.
+   */
+  async function sendOverScreenWifi(to: ScreenWifi, linked = 0) {
     const driver = activeDriver
     setState({ phase: 'preparing', route: 'wifi' })
     try {
@@ -541,7 +556,7 @@ export function useFlash({ screen, budget, source, identity, brightness }: Optio
       setState({ phase: 'sending', route: 'wifi', fraction: 0 })
       await to.sendMedia(image, (fraction) => setState({ phase: 'sending', route: 'wifi', fraction }))
       markSent()
-      setState({ phase: 'done', route: 'wifi', wifi: true })
+      setState({ phase: 'done', route: 'wifi', wifi: true, ...(linked ? { linked } : {}) })
     } catch (error) {
       fail('wifi', error)
     }
@@ -618,15 +633,15 @@ export function useFlash({ screen, budget, source, identity, brightness }: Optio
   }
 
   /**
-   * May open a device list, so it must run straight from a click. By radio to `to`, then, with
-   * `self`, to this board over USB on the same connection.
+   * To each of `to` on the shared network, then, with `self`, to the screen this page is connected
+   * to (or the board plugged in over USB).
    */
-  function startLinked(to: LinkedBoard[], self = false) {
+  function startLinked(to: NetworkScreen[], self = false) {
     if (!to.length) return
     run(async () => {
       const over = link.current ? null : currentScreenWifi()
-      if (!(await sendThroughHub(to, !self)) || !self) return
-      if (over) await sendOverScreenWifi(over)
+      if (!(await sendOverNetwork(to, !self)) || !self) return
+      if (over) await sendOverScreenWifi(over, to.length)
       else await sendOverUsb(linkPort.current, to.length)
     })
   }
@@ -704,18 +719,15 @@ export function useFlash({ screen, budget, source, identity, brightness }: Optio
     log,
     expected,
     monitoring,
+    /** Lines reach a screen: over USB, or over Wi-Fi to the one this page is connected to. */
+    connected: monitoring || Boolean(wifiScreen),
     onScreen,
     usbAvailable: activeDriver.hasWebSerial(),
     startWifi,
     startUsb,
     startLinked,
-    /** The board plugged in as a hub; opens the USB link if need be (so: from a click). */
-    connectHub,
-    /** The hub on the USB link if it's open already; null if it isn't. */
-    hub: () => {
-      const port = hubPort()
-      return port ? new Hub(port) : null
-    },
+    /** The other screens on the shared network, when this page reaches one there. */
+    network,
     /** The board's lines and commands on the USB link if it's open already; null if it isn't. */
     port: hubPort,
     /** The same, opening the USB link first if need be (so: from a click). */

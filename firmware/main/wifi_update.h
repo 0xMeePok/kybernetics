@@ -15,7 +15,8 @@
 //
 // Served on both:
 //   GET  /         the screen's own page, which the website talks through
-//   GET  /info     what this screen is, as JSON
+//   GET  /info     what this screen is, as JSON (with its own Wi-Fi's password
+//                  to a phone on that Wi-Fi only)
 //   GET  /log?since=N   what the screen has said since byte N (X-Log-Start, X-Log-Next)
 //   POST /serial   lines (and "link data" bytes) as if sent over USB (serial_cmd.h)
 //   POST /media    a picture, as the website packs it (media_format.h)

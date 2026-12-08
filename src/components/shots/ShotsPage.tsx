@@ -91,34 +91,34 @@ export default function ShotsPage() {
     },
     identity: () => ({ item: 'shots', version: '1' }),
   })
-  const connected = flash.monitoring
-  const { sendLine, hub } = flash
+  const connected = flash.connected
+  const { sendLine, network } = flash
 
-  // The count and look go to the boards the sends go to: this one, boards it added (by radio), or both.
+  // The count and look go to the boards the sends go to: this one, screens on your shared Wi-Fi network, or both.
   const linked = useLinked()
   const target = useSendTarget()
-  const radio = useMemo(() => targetBoards(target, linked), [target, linked])
+  const others = useMemo(() => targetBoards(target, linked), [target, linked])
   const self = targetsSelf(target, linked)
   const toScreen = useCallback(
     (line: string) => {
       if (self) void sendLine(line)
-      if (!radio) return
-      const through = hub()
+      if (!others) return
+      const through = network()
       if (!through) return
       void (async () => {
-        for (const board of radio) await through.command(board.mac, line).catch(() => {})
+        for (const board of others) await through.command(board.mac, line).catch(() => {})
       })()
     },
-    [self, radio, sendLine, hub],
+    [self, others, sendLine, network],
   )
   /** Lines from the board the page follows: this one's own, or a linked one's passed on. */
   const fromTarget = useCallback(
     (text: string) => {
       const note = text.match(NOTE)
       if (note === null) return self
-      return radio !== null && radio.some((board) => board.mac === note[1])
+      return others !== null && others.some((board) => board.mac === note[1])
     },
-    [self, radio],
+    [self, others],
   )
 
   /** A new count from this page: shown, kept, and sent to the screen if it's connected. */
@@ -416,19 +416,6 @@ export default function ShotsPage() {
                 </li>
               ))}
             </ol>
-          </section>
-
-          <section className="panel shots-wiring" aria-labelledby="shots-wiring-heading">
-            <h2 id="shots-wiring-heading">The gyro board</h2>
-            <p className="helper">
-              An MPU-9250, 6500 or 9255 board (or an MPU-6050) on I2C: <strong>SDA</strong> to <strong>GPIO 16</strong> and{' '}
-              <strong>SCL</strong> to <strong>GPIO 17</strong> (GPIO 5 and 15 on the 30-pin board), ADO and FSYNC to GND, NCS to 3.3 V.
-              Lay it with its pins along the same edge as the screen’s, so it can tell left from right.
-            </p>
-            <p className="helper">
-              The beer follows it: tilt the screen and the surface stays level; tip its top back and the level rises up the glass.
-              A shot throws the beer the way it was tipped.
-            </p>
           </section>
         </div>
       </main>

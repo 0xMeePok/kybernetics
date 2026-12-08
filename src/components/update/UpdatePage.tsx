@@ -5,12 +5,12 @@ import { SCREEN, SCREEN_ID } from '../../screens.ts'
 import Footer from '../Footer.tsx'
 import Header from '../Header.tsx'
 import SerialPanel from '../SerialPanel.tsx'
-import UpdatePanel, { FallbackMethod, RadioSteps } from './UpdatePanel.tsx'
+import UpdatePanel from './UpdatePanel.tsx'
 import './update.css'
 
 /**
- * The Update page: new firmware for a screen, over its own Wi-Fi first, then USB, with the radio
- * link as the fallback at the end.
+ * The Update page: new firmware for a screen, over its own Wi-Fi first, then USB. The one place
+ * screens are updated.
  */
 export default function UpdatePage() {
   const flash = useFlash({
@@ -59,10 +59,6 @@ export default function UpdatePage() {
             onStopWifi={flash.stopWifiLog}
           />
         ) : null}
-
-        <FallbackMethod>
-          <RadioSteps />
-        </FallbackMethod>
       </main>
       <Footer />
     </div>

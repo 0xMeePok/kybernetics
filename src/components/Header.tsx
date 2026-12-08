@@ -36,8 +36,12 @@ const COPY: Record<PageId, { tagline: string; subtitle: string }> = {
     subtitle: 'Pair boards once by holding them together. After that each one shows how far the others are, by radio, wherever they go.',
   },
   boards: {
-    tagline: 'Run several screens from one.',
-    subtitle: 'Connect your phone to one screen over its Wi-Fi, add others by holding them next to it, then send to any of them from the other pages.',
+    tagline: 'Run several screens on one network.',
+    subtitle: 'Put every screen on one Wi-Fi network, your phone’s hotspot or your home Wi-Fi, then send to any of them from the other pages.',
+  },
+  wifi: {
+    tagline: 'Join a screen’s own Wi-Fi again.',
+    subtitle: 'The QR code, Wi-Fi name and password of each screen you’ve connected to, kept in this browser.',
   },
   update: {
     tagline: 'Get the newest version on your screen.',

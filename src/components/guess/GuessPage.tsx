@@ -444,7 +444,7 @@ export default function GuessPage() {
               <li>Tip your head down when you get it, up to pass. Level again before the next.</li>
               <li>When the time’s up, take it off to see how you did. Tilt it left or right to go back to the decks.</li>
             </ol>
-            <p className="helper">It needs the gyro board wired as on the Shots page.</p>
+            <p className="helper">It needs the gyro board.</p>
           </section>
         </div>
       </main>

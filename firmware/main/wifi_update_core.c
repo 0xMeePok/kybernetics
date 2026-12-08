@@ -517,6 +517,37 @@ static bool digits_or_empty_port(const char *rest)
     return true;
 }
 
+bool wu_private_origin(const char *origin)
+{
+    if (strncmp(origin, "http://", 7) != 0) {
+        return false;
+    }
+    const char *p = origin + 7;
+    int part[4];
+    for (int i = 0; i < 4; i++) {
+        if (!isdigit((unsigned char)*p)) {
+            return false;
+        }
+        int value = 0, digits = 0;
+        while (isdigit((unsigned char)*p)) {
+            value = value * 10 + (*p++ - '0');
+            if (++digits > 3) {
+                return false;
+            }
+        }
+        if (value > 255 || (digits > 1 && p[-digits] == '0')) {
+            return false;
+        }
+        part[i] = value;
+        if (i < 3 && *p++ != '.') {
+            return false;
+        }
+    }
+    bool private_net = part[0] == 10 || (part[0] == 172 && part[1] >= 16 && part[1] <= 31) ||
+                       (part[0] == 192 && part[1] == 168);
+    return private_net && digits_or_empty_port(p);
+}
+
 bool wu_allowed_origin(const char *origin)
 {
     if (strcmp(origin, SITE) == 0) {

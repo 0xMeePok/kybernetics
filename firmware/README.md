@@ -35,7 +35,7 @@ The phone joins it and the website opens the screen's own page,
 picture) and `POST /update`. So pictures, commands, Boards and Proximity
 all work from a phone, exactly as over USB. `GET /info` includes the own
 Wi-Fi's password only when asked over that Wi-Fi (the asker's address is in the
-screen's own 192.168.4.x range), so the website can keep it for its Wi-Fi page.
+screen's own 192.168.4.x range), so the website can keep it for its Boards page.
 
 **Signed updates:** `POST /update?board=ID&sig=HEX` takes the player only when
 it's signed with the Kybernetics update key (ECDSA P-256 over SHA-256 of the
@@ -54,7 +54,12 @@ A phone on the network then reaches each screen at its address there: the
 website opens one screen's page and asks it to call the others (a `target`
 of `http://ADDRESS`), and every screen answers CORS requests from pages served
 at a private IPv4 address (10/8, 172.16/12, 192.168/16; `wu_private_origin`),
-preflights included. The password only ever goes to a screen over its own
+preflights included. On the network every screen (1.27.0 and newer) says
+hello by UDP broadcast to port 47019 every 5 s ("ESPER1 ESPER-A1B2C3 c3-mini
+1.27.0"), answers a newcomer straight away, and keeps the screens it hears
+for 30 s. `GET /screens` lists them, itself first, so the website learns
+where every screen is from any one of them, over the network or over that
+screen's own Wi-Fi. The password only ever goes to a screen over its own
 Wi-Fi or USB, never by radio. `wifi forget` clears it. The serial lines
 are listed in `main/wifi_update.h`.
 

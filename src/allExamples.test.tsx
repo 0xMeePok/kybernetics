@@ -17,6 +17,7 @@ import { examples } from './examples.ts'
 import { assetIdentity } from './flash/onScreen.ts'
 import { showExample } from './preview.ts'
 import { screenFor } from './screens.ts'
+import { pageLoaded } from './pageLoaded.ts'
 
 function asset(name: string) {
   return join(process.cwd(), 'public', 'examples', name)
@@ -54,6 +55,7 @@ async function mountApp() {
   await act(async () => {
     root?.render(<App />)
   })
+  await pageLoaded()
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 30))
   })

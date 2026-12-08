@@ -86,6 +86,22 @@ describe('moving from the old name', () => {
     expect(await names()).toEqual(['kybernetics', 'kybernetics-callout', 'kybernetics-designs'])
   })
 
+  it('looks for the old databases once per browser, not on every page load', async () => {
+    const storage = new MemoryStorage()
+    globalThis.localStorage = storage as unknown as Storage
+    try {
+      await listUploads()
+      forgetMoves()
+      storage.setItem('kybernetics:moved-db:kybernetics', '1')
+      // Made after the check: a later page load doesn't look for it again.
+      await seed('esper-magician', 'uploads', 'id', [{ value: { id: 'late', name: 'late.gif', type: 'image/gif', blob: new Blob(['x']), createdAt: 1 } }])
+      expect(await listUploads()).toEqual([])
+      expect(await names()).toContain('esper-magician')
+    } finally {
+      delete (globalThis as { localStorage?: Storage }).localStorage
+    }
+  })
+
   it('makes no old database when there was none, and saves as usual', async () => {
     await saveUpload({ id: 'a', name: 'a.png', type: 'image/png', blob: new Blob(['a']), createdAt: 2 })
     expect((await listUploads()).map((upload) => upload.name)).toEqual(['a.png'])

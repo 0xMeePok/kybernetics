@@ -10,13 +10,18 @@
 //
 // For Boards only, the screen can also join one Wi-Fi network (a phone's
 // hotspot or the home Wi-Fi) that it was told about, so a phone on that
-// network reaches every screen on it, and the radio link between screens works
+// network reaches every screen on it, and the radio between screens works
 // on that network's channel. It stays joined whenever the network is there.
+// On it, every screen says hello by UDP broadcast every 5 s (port
+// WU_HELLO_PORT, wifi_update_core.h) and keeps the screens it hears, so the
+// website learns where they all are from any one of them (GET /screens).
 //
 // Served on both:
 //   GET  /         the screen's own page, which the website talks through
 //   GET  /info     what this screen is, as JSON (with its own Wi-Fi's password
 //                  to a phone on that Wi-Fi only)
+//   GET  /screens  the screens on the network this one hears, itself first,
+//                  as JSON (player 1.27.0 and newer)
 //   GET  /log?since=N   what the screen has said since byte N (X-Log-Start, X-Log-Next)
 //   POST /serial   lines (and "link data" bytes) as if sent over USB (serial_cmd.h)
 //   POST /media    a picture, as the website packs it (media_format.h)
@@ -33,6 +38,7 @@
 // As things change:
 //   @network none | joining NAME | joined ADDRESS | failed password|not-found|no-answer | paused
 //   @guests N      phones and computers on the screen's own Wi-Fi
+//   @heard a screen at ADDRESS   a screen on the network said hello for the first time
 //   @progress PERCENT   an update arriving
 //   @updated VERSION    it checked out: restarting on it
 //   @failed WHY         it didn't (lost, damaged, not-ours, unsigned, older, other-board)

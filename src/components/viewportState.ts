@@ -3,7 +3,6 @@ import type { ScreenCrop, Size } from '../crop.ts'
 export const VIEWPORT_WIDTH = 320
 export const VIEWPORT_HEIGHT = 240
 export const BEZEL_FRAME = 16
-export const BEZEL_RADIUS = 12
 export const BEZEL_WIDTH = VIEWPORT_WIDTH + BEZEL_FRAME * 2
 
 export const VIEWPORT_LABEL = 'Screen preview'
@@ -32,8 +31,6 @@ export const viewportColors = {
   inViewportText: '#EEEEEE',
   focus: '#111111',
 } as const
-
-export const emptyViewportState = { status: 'empty' } as const
 
 export type ViewportErrorInterior = 'empty' | 'plain'
 

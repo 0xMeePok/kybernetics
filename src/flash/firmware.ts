@@ -91,14 +91,6 @@ export async function firmwareVersion(board: BoardId, fetcher: typeof fetch = fe
   return parseManifest(await response.json(), board).version
 }
 
-/** Just the player (esper_player.bin), for a board updated by radio into its spare slot. */
-export function playerPart(firmware: Firmware): Uint8Array {
-  const app = partition(flashLayout(), 'ota_0').offset
-  const part = firmware.parts.find((item) => item.address === app)
-  if (!part) throw new Error('The firmware has no player in it.')
-  return part.data
-}
-
 /** True when `version` is older than `than` ("1.8.1" < "1.9.0"). */
 export function olderVersion(version: string, than: string): boolean {
   const a = version.split('.').map(Number)

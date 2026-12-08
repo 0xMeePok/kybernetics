@@ -11,6 +11,7 @@ import { FLASH_COPY } from './flash/copy.ts'
 import { readMediaHeader } from './flash/mediaImage.ts'
 import { browserDriver, setFlashDriver, type FlashDriver } from './flash/useFlash.ts'
 import { MEDIA_HEADER_BYTES } from './flashLayout.ts'
+import { pageLoaded } from './pageLoaded.ts'
 
 const PORT = { getInfo: () => ({ usbVendorId: 0x1a86 }) } as unknown as SerialPort
 
@@ -66,6 +67,7 @@ async function mount() {
   document.body.append(container)
   root = createRoot(container)
   await act(async () => root?.render(<App />))
+  await pageLoaded()
   await settle()
   return container
 }

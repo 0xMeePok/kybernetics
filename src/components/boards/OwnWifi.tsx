@@ -3,49 +3,40 @@ import { encode } from 'uqr'
 import type { OwnWifi } from '../../flash/screenWifi.ts'
 import { useNetworkScreens } from '../../link/linked.ts'
 import { forgetOwnWifi, ownName, ownPasswordOk, rememberOwnWifi, useOwnWifis, wifiQrText } from '../../link/ownWifi.ts'
-import Footer from '../Footer.tsx'
-import Header from '../Header.tsx'
 import '../update/update.css'
-import './wifi-page.css'
+import './own-wifi.css'
 
 /** White modules round the code, as the QR standard asks. */
 const QUIET = 4
 
 /**
- * The Wi-Fi page: each screen's own Wi-Fi this browser knows, with a QR code a phone's camera
- * joins it with, its name and its password, to join it again without the card in the box.
+ * Each screen's own Wi-Fi this browser knows, with a QR code a phone's camera joins it with, its
+ * name and its password, to join it again without the card in the box. Part of the Boards page,
+ * where a screen is told the shared network over its own Wi-Fi.
  */
-export default function WifiPage() {
+export default function OwnWifiList() {
   const wifis = useOwnWifis()
   const screens = useNetworkScreens()
 
   return (
-    <div className="page">
-      <Header page="wifi" />
-      <main className="page-main wifi-page">
-        <section className="panel" aria-labelledby="wifi-list-heading">
-          <h2 id="wifi-list-heading">Your screens’ own Wi-Fi</h2>
-          <p className="helper">
-            Point your phone’s camera at a code to join that screen’s Wi-Fi, or pick its name in your phone’s Wi-Fi settings and type the
-            password. Kept in this browser only.
-          </p>
-          {wifis.length === 0 ? (
-            <p className="helper">
-              None yet. Connect to a screen over its own Wi-Fi, or plug it in over USB, and its details are kept here. Or type them from
-              the card in the box below.
-            </p>
-          ) : (
-            <ul className="wifi-list">
-              {wifis.map((wifi) => {
-                const onNetwork = screens.find((screen) => screen.mac === wifi.name)
-                return <WifiCard key={wifi.name} wifi={wifi} label={onNetwork && onNetwork.name !== wifi.name ? onNetwork.name : null} at={onNetwork?.address ?? null} />
-              })}
-            </ul>
-          )}
-        </section>
+    <div className="own-wifi">
+      {wifis.length === 0 ? (
+        <p className="helper">
+          None kept in this browser yet. Once you connect to a screen, over its own Wi-Fi or USB, its QR code, name and password are
+          kept here.
+        </p>
+      ) : (
+        <ul className="wifi-list">
+          {wifis.map((wifi) => {
+            const onNetwork = screens.find((screen) => screen.mac === wifi.name)
+            return <WifiCard key={wifi.name} wifi={wifi} label={onNetwork && onNetwork.name !== wifi.name ? onNetwork.name : null} at={onNetwork?.address ?? null} />
+          })}
+        </ul>
+      )}
+      <details className="own-wifi__more">
+        <summary>Add one from the card in its box</summary>
         <AddFromCard />
-      </main>
-      <Footer />
+      </details>
     </div>
   )
 }
@@ -164,28 +155,25 @@ function AddFromCard() {
   }
 
   return (
-    <section className="panel" aria-labelledby="wifi-add-heading">
-      <h2 id="wifi-add-heading">Add one from its card</h2>
-      <form className="update-form" onSubmit={save}>
-        <label className="update-field">
-          Wi-Fi name
-          <input value={name} onChange={(event) => setName(event.target.value)} placeholder="ESPER-A1B2C3" autoComplete="off" autoCapitalize="characters" spellCheck={false} />
-        </label>
-        <label className="update-field">
-          Password
-          <input value={password} onChange={(event) => setPassword(event.target.value)} inputMode="numeric" autoComplete="off" spellCheck={false} />
-        </label>
-        <div className="wifi-card__actions">
-          <button type="submit" className="button button-primary" disabled={!name.trim() || !password}>
-            Keep it
-          </button>
-        </div>
-        {problem ? (
-          <p className="board-error" role="alert">
-            {problem}
-          </p>
-        ) : null}
-      </form>
-    </section>
+    <form className="update-form" onSubmit={save}>
+      <label className="update-field">
+        Wi-Fi name
+        <input value={name} onChange={(event) => setName(event.target.value)} placeholder="ESPER-A1B2C3" autoComplete="off" autoCapitalize="characters" spellCheck={false} />
+      </label>
+      <label className="update-field">
+        Password
+        <input value={password} onChange={(event) => setPassword(event.target.value)} inputMode="numeric" autoComplete="off" spellCheck={false} />
+      </label>
+      <div className="wifi-card__actions">
+        <button type="submit" className="button button-primary" disabled={!name.trim() || !password}>
+          Keep it
+        </button>
+      </div>
+      {problem ? (
+        <p className="board-error" role="alert">
+          {problem}
+        </p>
+      ) : null}
+    </form>
   )
 }

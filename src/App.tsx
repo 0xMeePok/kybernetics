@@ -1,27 +1,24 @@
-import PicturesPage from './PicturesPage.tsx'
-import BoardsPage from './components/boards/BoardsPage.tsx'
-import BottlePage from './components/bottle/BottlePage.tsx'
-import GuessPage from './components/guess/GuessPage.tsx'
-import NearPage from './components/near/NearPage.tsx'
-import ShotsPage from './components/shots/ShotsPage.tsx'
-import TextPage from './components/text/TextPage.tsx'
-import HomePage from './components/home/HomePage.tsx'
-import UpdatePage from './components/update/UpdatePage.tsx'
-import WifiPage from './components/wifi/WifiPage.tsx'
+import { Suspense } from 'react'
+import { pageComponent } from './pages.ts'
 import { usePage } from './route.ts'
 
-export default function App() {
+function Page() {
   const page = usePage()
-  // A page of its own each: what is picked on one doesn't carry over to the other.
-  if (page === 'home') return <HomePage />
-  if (page === 'screens') return <PicturesPage key="screens" page="screens" />
-  if (page === 'text') return <TextPage />
-  if (page === 'shots') return <ShotsPage />
-  if (page === 'forehead') return <GuessPage />
-  if (page === 'bottle') return <BottlePage />
-  if (page === 'boards') return <BoardsPage />
-  if (page === 'proximity') return <NearPage />
-  if (page === 'update') return <UpdatePage />
-  if (page === 'wifi') return <WifiPage />
-  return <PicturesPage key="pictures" />
+  // The same component every time for a page (pages.ts keeps it), so it's never recreated.
+  const Shown = pageComponent(page)
+  // Pictures and Screens share their code but not what is picked on them.
+  // oxlint-disable-next-line react/static-components
+  if (page === 'screens') return <Shown key="screens" page="screens" />
+  // oxlint-disable-next-line react/static-components
+  return <Shown key={page} />
+}
+
+export default function App() {
+  // Only pages opened after the first wait here; page changes are transitions, so the page
+  // showing stays up instead.
+  return (
+    <Suspense fallback={<div className="page" aria-busy="true" />}>
+      <Page />
+    </Suspense>
+  )
 }

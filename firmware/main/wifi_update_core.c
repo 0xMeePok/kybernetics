@@ -623,3 +623,163 @@ bool wu_network_ok(const char *name, const char *password)
     size_t n = strlen(name), p = strlen(password);
     return n >= 1 && n <= 32 && (p == 0 || (p >= 8 && p <= 63));
 }
+
+// ---- Finding each other on the network ----
+
+#define HELLO_MARK "ESPER1"
+
+size_t wu_hello(const char *own, const char *board, const char *version, char *out, size_t size)
+{
+    int n = snprintf(out, size, HELLO_MARK " %s %s %s", own, board, version);
+    return n > 0 && (size_t)n < size && (size_t)n < WU_HELLO_MAX ? (size_t)n : 0;
+}
+
+// "ESPER-" and six capital hex digits, as wifi_update.c names its own Wi-Fi.
+static bool own_name(const char *s)
+{
+    if (strncmp(s, "ESPER-", 6) != 0 || strlen(s) != 12) {
+        return false;
+    }
+    for (int i = 6; i < 12; i++) {
+        if (!isdigit((unsigned char)s[i]) && !(s[i] >= 'A' && s[i] <= 'F')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// A board id or a version: letters, digits, '.', '-', '_' only, so it goes into JSON as it is.
+static bool plain_word(const char *s)
+{
+    if (!*s) {
+        return false;
+    }
+    for (; *s; s++) {
+        if (!isalnum((unsigned char)*s) && *s != '.' && *s != '-' && *s != '_') {
+            return false;
+        }
+    }
+    return true;
+}
+
+// Digits and dots only, as the screen writes the address the hello came from.
+static bool address_ok(const char *s)
+{
+    size_t n = strlen(s);
+    if (n < 7 || n > 15) {
+        return false;
+    }
+    for (; *s; s++) {
+        if (!isdigit((unsigned char)*s) && *s != '.') {
+            return false;
+        }
+    }
+    return true;
+}
+
+int wu_hello_heard(wu_peers_t *peers, const char *hello, size_t len, const char *address, const char *self, int64_t now_ms)
+{
+    char text[WU_HELLO_MAX];
+    if (len == 0 || len >= sizeof(text) || !address_ok(address)) {
+        return -1;
+    }
+    memcpy(text, hello, len);
+    text[len] = '\0';
+    // Exactly four words, one space between each.
+    char *word[5];
+    int n = 0;
+    for (char *p = text; n < 5;) {
+        word[n++] = p;
+        char *space = strchr(p, ' ');
+        if (!space) {
+            break;
+        }
+        *space = '\0';
+        p = space + 1;
+    }
+    if (n != 4 || strcmp(word[0], HELLO_MARK) != 0 || !own_name(word[1]) || (self && strcmp(word[1], self) == 0)) {
+        return -1;
+    }
+    for (int i = 2; i < 4; i++) {
+        if (!plain_word(word[i]) || strlen(word[i]) >= WU_WORD_MAX) {
+            return -1;
+        }
+    }
+    wu_peer_t *slot = NULL;
+    int found = 0;
+    for (int i = 0; i < peers->count; i++) {
+        if (strcmp(peers->peer[i].own, word[1]) == 0) {
+            slot = &peers->peer[i];
+            found = 1;
+            break;
+        }
+    }
+    if (!slot && peers->count < WU_PEERS_MAX) {
+        slot = &peers->peer[peers->count++];
+    }
+    if (!slot) {
+        slot = &peers->peer[0];
+        for (int i = 1; i < peers->count; i++) {
+            if (peers->peer[i].heard_ms < slot->heard_ms) {
+                slot = &peers->peer[i];
+            }
+        }
+    }
+    snprintf(slot->own, sizeof(slot->own), "%s", word[1]);
+    snprintf(slot->board, sizeof(slot->board), "%s", word[2]);
+    snprintf(slot->version, sizeof(slot->version), "%s", word[3]);
+    snprintf(slot->address, sizeof(slot->address), "%s", address);
+    slot->heard_ms = now_ms;
+    return found ? 0 : 1;
+}
+
+void wu_peers_forget_old(wu_peers_t *peers, int64_t now_ms)
+{
+    int kept = 0;
+    for (int i = 0; i < peers->count; i++) {
+        if (now_ms - peers->peer[i].heard_ms < WU_PEER_GONE_MS) {
+            peers->peer[kept++] = peers->peer[i];
+        }
+    }
+    peers->count = kept;
+}
+
+static size_t screen_json(const wu_peer_t *p, int64_t now_ms, char *out, size_t size)
+{
+    long ago = (long)((now_ms - p->heard_ms) / 1000);
+    int n = snprintf(out, size, "{\"own\":\"%s\",\"address\":\"%s\",\"board\":\"%s\",\"version\":\"%s\",\"heard\":%ld}",
+                     p->own, p->address, p->board, p->version, ago < 0 ? 0 : ago);
+    return n > 0 && (size_t)n < size ? (size_t)n : 0;
+}
+
+size_t wu_screens_json(const wu_peers_t *peers, const wu_peer_t *self, int64_t now_ms, char *out, size_t size)
+{
+    size_t at = 0;
+    int n = snprintf(out, size, "{\"screens\":[");
+    if (n <= 0 || (size_t)n >= size) {
+        return 0;
+    }
+    at = (size_t)n;
+    for (int i = -1; i < peers->count; i++) {
+        const wu_peer_t *p = i < 0 ? self : &peers->peer[i];
+        if (!p) {
+            continue;
+        }
+        if (out[at - 1] != '[') {
+            if (at + 1 >= size) {
+                return 0;
+            }
+            out[at++] = ',';
+        }
+        size_t m = screen_json(p, now_ms, out + at, size - at);
+        if (!m) {
+            return 0;
+        }
+        at += m;
+    }
+    if (at + 3 > size) {
+        return 0;
+    }
+    memcpy(out + at, "]}", 3);
+    return at + 2;
+}

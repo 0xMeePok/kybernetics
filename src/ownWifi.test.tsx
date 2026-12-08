@@ -8,6 +8,7 @@ import { fakeScreenWifi } from './flash/fakeScreenWifi.ts'
 import { setScreenWifi } from './flash/screenWifi.ts'
 import { resetLinked } from './link/linked.ts'
 import { ownWifisNow, rememberOwnWifi, resetOwnWifis } from './link/ownWifi.ts'
+import { pageLoaded } from './pageLoaded.ts'
 
 let root: Root | null = null
 
@@ -30,11 +31,12 @@ afterEach(() => {
 })
 
 async function mount() {
-  window.history.replaceState(null, '', '/wifi')
+  window.history.replaceState(null, '', '/wifi') // where these were before 1.27.0
   const container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
   await act(async () => root?.render(<App />))
+  await pageLoaded()
   await act(async () => new Promise((resolve) => setTimeout(resolve, 20)))
 }
 
@@ -61,12 +63,13 @@ function cards(): string[] {
   return [...document.querySelectorAll('.wifi-card h3')].map((item) => item.textContent ?? '')
 }
 
-describe('Wi-Fi page', () => {
-  it('is in the navbar, next to Boards', async () => {
+describe('each screen’s own Wi-Fi, on the Boards page', () => {
+  it('is part of Boards: the old Wi-Fi page’s address opens it', async () => {
     await mount()
     const links = [...document.querySelectorAll<HTMLAnchorElement>('.subtabs a')].map((item) => item.textContent)
-    expect(links).toEqual(['boards', 'wi-fi', 'proximity', 'update'])
-    expect(document.body.textContent).toContain('None yet.')
+    expect(links).toEqual(['boards', 'proximity', 'update'])
+    expect(document.querySelector('.subtabs a[aria-current="page"]')?.textContent).toBe('boards')
+    expect(document.body.textContent).toContain('None kept in this browser yet.')
   })
 
   it('keeps the Wi-Fi of a screen it connects to over that Wi-Fi, with a QR code to join it again', async () => {

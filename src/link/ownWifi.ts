@@ -3,7 +3,7 @@ import { currentScreenWifi, subscribeScreenWifi, type OwnWifi } from '../flash/s
 
 /**
  * Each screen's own Wi-Fi, its name and password, as this browser learnt them: from the screen
- * over its own Wi-Fi or over USB, or typed from the card in the box. Kept so the Wi-Fi page can
+ * over its own Wi-Fi or over USB, or typed from the card in the box. Kept so the Boards page can
  * show them, with a QR code, to join a screen again.
  */
 const KEY = 'kybernetics:own-wifi'

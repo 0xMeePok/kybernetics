@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.tsx'
 import { CALLOUT_DEFAULT, PICTURE_ERRORS, QR_ERRORS, calloutPictureNow, calloutQr, resetCalloutText } from './callout.ts'
 import { readCalloutPicture } from './calloutPictureDb.ts'
+import { pageLoaded } from './pageLoaded.ts'
 
 let root: Root | null = null
 
@@ -43,6 +44,7 @@ describe('the callout fields on the page', () => {
     document.body.append(container)
     root = createRoot(container)
     await act(async () => root?.render(<App />))
+    await pageLoaded()
     await act(async () => new Promise((resolve) => setTimeout(resolve, 30)))
     const row = [...container.querySelectorAll('[role="radio"]')].find((node) => node.textContent?.includes('Callout'))!
     await act(async () => {

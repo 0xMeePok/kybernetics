@@ -43,18 +43,50 @@ const moving = new Map<string, Promise<void>>()
  */
 export function moveOldDatabase(name: string, openNew: () => Promise<IDBDatabase>): Promise<void> {
   const from = OLD_DATABASES[name]
-  if (!from) return Promise.resolve()
+  if (!from || checked(name)) return Promise.resolve()
   let job = moving.get(name)
   if (!job) {
-    job = copyDatabase(from, openNew).catch(() => {})
+    job = copyDatabase(from, openNew).then(
+      () => markChecked(name),
+      () => {},
+    )
     moving.set(name, job)
   }
   return job
 }
 
+/**
+ * Whether this browser was already checked for the old database: nothing makes one under the old
+ * name any more, so once is enough, and later page loads open the database straight away.
+ */
+const checkedKey = (name: string) => `${NEW}:moved-db:${name}`
+
+function checked(name: string): boolean {
+  try {
+    return localStorage.getItem(checkedKey(name)) === '1'
+  } catch {
+    return false
+  }
+}
+
+function markChecked(name: string) {
+  try {
+    localStorage.setItem(checkedKey(name), '1')
+  } catch {
+    // Checked again next time.
+  }
+}
+
 /** Forgets which databases were moved, for tests that start a fresh browser. */
 export function forgetMoves() {
   moving.clear()
+  for (const name of Object.keys(OLD_DATABASES)) {
+    try {
+      localStorage.removeItem(checkedKey(name))
+    } catch {
+      // No storage: nothing was kept.
+    }
+  }
 }
 
 type Row = { key: IDBValidKey; value: unknown }

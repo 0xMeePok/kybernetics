@@ -1,5 +1,5 @@
 import type { BoardId } from '../boards.ts'
-import { setScreenWifi, type ScreenInfo, type ScreenWifi } from './screenWifi.ts'
+import { setScreenWifi, type HeardScreen, type ScreenInfo, type ScreenWifi } from './screenWifi.ts'
 
 /** What a stand-in screen on Wi-Fi was sent, for tests. */
 export type FakeScreenWifi = {
@@ -25,6 +25,8 @@ type Options = {
   others?: Record<string, Partial<ScreenInfo>>
   /** Where it ends up when told to join a network. */
   joinsAt?: string
+  /** The screens it hears on the network, itself included (GET /screens); none: older firmware. */
+  heard?: HeardScreen[]
 }
 
 /** Connects the site to a stand-in screen over its own Wi-Fi (no popup), for tests. */
@@ -116,6 +118,7 @@ export function fakeScreenWifi(info: Partial<ScreenInfo> = {}, options: Options 
         : { ...screen.info, network: 'none', networkName: '', address: '' }
     },
     refresh: async () => screen.info,
+    screens: async () => options.heard ?? null,
     check: async () => true,
     peer: (ip: string) => peer(ip.replace(/^http:\/\/|\/$/g, '')),
     close: () => {

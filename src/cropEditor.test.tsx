@@ -7,6 +7,7 @@ import App from './App.tsx'
 import CropEditor from './components/CropEditor.tsx'
 import { CROP_DISABLED_HELPER, CROPPED_CAPTION, EDITOR_COPY } from './cropCopy.ts'
 import { screenFor } from './screens.ts'
+import { pageLoaded } from './pageLoaded.ts'
 
 const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47])
 
@@ -61,6 +62,7 @@ async function mountApp() {
   await act(async () => {
     root?.render(<App />)
   })
+  await pageLoaded()
   await settle()
   return container
 }

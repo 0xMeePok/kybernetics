@@ -5,9 +5,11 @@ import { createRoot, type Root } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.tsx'
+import PicturesPage from './PicturesPage.tsx'
 import type { ItemStatus } from './flash/onScreen.ts'
 import MyUploadsSection from './components/MyUploadsSection.tsx'
 import { QUOTA_MESSAGE, UNAVAILABLE_MESSAGE, type UploadTile } from './uploadList.ts'
+import { pageLoaded } from './pageLoaded.ts'
 
 const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47])
 
@@ -63,6 +65,7 @@ async function mountApp() {
   await act(async () => {
     root?.render(<App />)
   })
+  await pageLoaded()
   await settle()
   return container
 }
@@ -127,7 +130,7 @@ describe('My uploads section', () => {
 
   it('shows three skeletons and does not flash the empty promise', () => {
     window.history.replaceState(null, '', '/pictures')
-    const html = renderToStaticMarkup(<App />)
+    const html = renderToStaticMarkup(<PicturesPage />)
     expect(html.match(/upload-skeleton/g)).toHaveLength(3)
     expect(html).not.toContain('No uploads yet.')
     expect(html).toContain('My uploads')

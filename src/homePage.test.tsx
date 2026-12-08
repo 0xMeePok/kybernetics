@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App.tsx'
 import type { UploadRecord } from './uploadsDb.ts'
+import { pageLoaded } from './pageLoaded.ts'
 
 // The uploads you saved, as the Pictures page keeps them.
 const uploads = vi.hoisted(() => ({ list: [] as UploadRecord[] }))
@@ -61,6 +62,7 @@ async function mount() {
   document.body.append(container)
   root = createRoot(container)
   await act(async () => root?.render(<App />))
+  await pageLoaded()
   await settle()
   return container
 }

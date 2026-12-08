@@ -64,24 +64,6 @@ export function reportedPicture(log: LogLine[]): { crc32: number; length: number
   return null
 }
 
-const SHOTS_COUNT = /shots: count (\d+)/
-const SHOTS_ABSENT = /not showing the shot counter/
-
-/**
- * The shot counter's count, from the newest line about it (shots.c), or 'absent' when the screen
- * says it isn't showing one. Null if it hasn't said.
- */
-export function reportedShots(log: LogLine[]): number | 'absent' | null {
-  for (let i = log.length - 1; i >= 0; i--) {
-    const line = log[i]!
-    if (line.source !== 'board') continue
-    const match = line.text.match(SHOTS_COUNT)
-    if (match) return Number(match[1])
-    if (SHOTS_ABSENT.test(line.text)) return 'absent'
-  }
-  return null
-}
-
 const hex = (value: number) => `0x${value.toString(16).padStart(8, '0')}`
 
 /**

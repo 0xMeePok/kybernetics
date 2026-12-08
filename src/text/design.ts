@@ -110,11 +110,6 @@ export function layerRotation(layer: Layer): number {
   return layer.rotation
 }
 
-/** Whether a layer changes on the screen by itself. */
-export function isMoving(layer: Layer): boolean {
-  return layer.kind === 'text' && layer.scroll !== 'none'
-}
-
 export function makeId(): string {
   return typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()

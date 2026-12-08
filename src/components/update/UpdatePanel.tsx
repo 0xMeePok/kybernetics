@@ -33,8 +33,7 @@ function messageFor(error: unknown): string {
 }
 
 /**
- * Updating a screen: over its own Wi-Fi first, with a short guide, and over USB second. The radio link is the fallback, in its own dropdown at the end of
- * the page (FallbackMethod).
+ * Updating a screen: over its own Wi-Fi first, with a short guide, and over USB second.
  */
 export default function UpdatePanel({ flash, title = 'Update your screen', intro, board, version, name, wifiName, onDone }: UpdatePanelProps) {
   const [open, setOpen] = useState(false)

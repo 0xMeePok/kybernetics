@@ -22,6 +22,12 @@ export const OWN_WIFI_ADDRESS = 'http://192.168.4.1/'
 /** The first player with its own Wi-Fi always on. */
 export const SCREEN_WIFI_VERSION = '1.24.0'
 
+/** The first player whose screens find each other on a shared network (GET /screens). */
+export const FIND_SCREENS_VERSION = '1.27.0'
+
+/** A screen on the shared network, as another one heard it (GET /screens). */
+export type HeardScreen = { own: string; address: string; board: string; version: string }
+
 /** What a screen says about itself (GET /info). */
 export type ScreenInfo = {
   firmware: string
@@ -264,6 +270,25 @@ export class ScreenWifi {
   async saveNetwork(name: string, password: string): Promise<void> {
     const body = `ssid=${encodeURIComponent(name)}&password=${encodeURIComponent(password)}`
     await this.post('/network', body, 'application/x-www-form-urlencoded')
+  }
+
+  /**
+   * The screens on the network this one hears, itself first (player 1.27.0 and newer). Null when
+   * it can't say: older firmware, or no answer.
+   */
+  async screens(): Promise<HeardScreen[] | null> {
+    const reply = await this.call('GET', '/screens').catch(() => null)
+    if (!reply || reply.status !== 200) return null
+    try {
+      const list = (JSON.parse(reply.text) as { screens?: unknown }).screens
+      if (!Array.isArray(list)) return null
+      return list.filter(
+        (item): item is HeardScreen =>
+          typeof item?.own === 'string' && typeof item?.address === 'string' && typeof item?.board === 'string' && typeof item?.version === 'string',
+      )
+    } catch {
+      return null
+    }
   }
 
   /** Reads what the screen says about itself again (keeping what it said before if it doesn't answer). */

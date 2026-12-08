@@ -1,25 +1,4 @@
-/* The Wi-Fi page: each screen's own Wi-Fi, with a QR code to join it again. */
-
-.page-main.wifi-page {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.wifi-page > .panel {
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  width: 100%;
-  max-width: 720px;
-  min-height: 0;
-  color: var(--color-ink);
-}
-
-.wifi-page p {
-  margin: 0;
-}
+/* Each screen's own Wi-Fi on the Boards page, with a QR code to join it. */
 
 .wifi-list {
   display: flex;
@@ -87,4 +66,23 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.own-wifi {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.own-wifi p {
+  margin: 0;
+}
+
+.own-wifi__more summary {
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.own-wifi__more[open] summary {
+  margin-bottom: 8px;
 }

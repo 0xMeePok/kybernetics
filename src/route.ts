@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { startTransition, useCallback, useEffect, useState } from 'react'
 
 /** The site's pages, each at its own address. */
 export const PAGES = [
@@ -10,7 +10,6 @@ export const PAGES = [
   { id: 'forehead', path: '/forehead', label: 'Forehead' },
   { id: 'bottle', path: '/bottle', label: 'Bottle' },
   { id: 'boards', path: '/boards', label: 'Boards' },
-  { id: 'wifi', path: '/wifi', label: 'Wi-Fi' },
   { id: 'proximity', path: '/proximity', label: 'Proximity' },
   { id: 'update', path: '/update', label: 'Update' },
 ] as const
@@ -22,7 +21,7 @@ export const SECTIONS = [
   { id: 'index', label: 'index', title: 'Home', pages: ['home'] },
   { id: 'show', label: 'show', title: 'Show', pages: ['pictures', 'screens', 'text'] },
   { id: 'play', label: 'play', title: 'Play', pages: ['shots', 'forehead', 'bottle'] },
-  { id: 'link', label: 'link', title: 'Link', pages: ['boards', 'wifi', 'proximity', 'update'] },
+  { id: 'link', label: 'link', title: 'Link', pages: ['boards', 'proximity', 'update'] },
 ] as const satisfies readonly { id: string; label: string; title: string; pages: readonly PageId[] }[]
 
 export type Section = (typeof SECTIONS)[number]
@@ -35,9 +34,12 @@ export function labelOf(id: PageId): string {
   return PAGES.find((page) => page.id === id)?.label ?? ''
 }
 
+/** Pages that moved: their old addresses open where they went. */
+const MOVED: Record<string, PageId> = { '/wifi': 'boards' }
+
 export function pageFromPath(pathname: string): PageId {
   const path = pathname.replace(/\/+$/, '') || '/'
-  return PAGES.find((page) => page.path === path)?.id ?? 'home'
+  return PAGES.find((page) => page.path === path)?.id ?? MOVED[path] ?? 'home'
 }
 
 export function pathFor(id: PageId): string {
@@ -60,7 +62,8 @@ export function usePage(): PageId {
   const read = useCallback(() => (typeof window === 'undefined' ? 'home' : pageFromPath(window.location.pathname)), [])
   const [page, setPage] = useState(read)
   useEffect(() => {
-    const update = () => setPage(read())
+    // A transition: the page showing stays up while the next one's code downloads.
+    const update = () => startTransition(() => setPage(read()))
     listeners.add(update)
     window.addEventListener('popstate', update)
     return () => {

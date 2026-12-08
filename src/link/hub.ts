@@ -1,5 +1,3 @@
-import { parseHubLine, type FailWhy } from './hubLines.ts'
-
 /**
  * The board plugged in over USB, or the screen reached over its own Wi-Fi: lines to send it and
  * the lines it prints. Proximity (near/nearBoard.ts) talks to its radio this way.
@@ -12,7 +10,7 @@ export type HubPort = {
 }
 
 /** Why something asked of the board's radio didn't happen. */
-export type HubProblem = FailWhy | 'no-answer' | 'old-firmware' | 'radio-off'
+export type HubProblem = 'no-answer' | 'old-firmware' | 'radio-off' | 'off' | 'failed'
 
 export class HubError extends Error {
   readonly problem: HubProblem
@@ -66,6 +64,15 @@ export function askBoard<E extends { type: string }, T>(
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /**
+ * What a board says to "link ?" (firmware/main/link.h): `link: @me MAC ...` when its radio is up,
+ * `link: @off` when it isn't. Null for any other line.
+ */
+export function parseLinkAnswer(line: string): { type: 'me' } | { type: 'off' } | null {
+  const match = /\blink: @(me|off)\b/.exec(line)
+  return match ? { type: match[1] as 'me' | 'off' } : null
+}
+
+/**
  * Waits for a board just opened over USB to take "link" commands, so nobody has to restart it by
  * hand. Opening the port restarts some boards (a DevKit's USB chip is wired to its EN pin): while
  * one starts it says nothing, then "@off" until its radio is up, about 1.5 s in. It's asked every
@@ -78,7 +85,7 @@ export async function hubReady(port: HubPort, restart: () => Promise<void>, scal
     for (let tries = 0; tries < 8; tries++) {
       const answer = await askBoard(
         port,
-        parseHubLine,
+        parseLinkAnswer,
         () => port.sendLine('link ?'),
         (event) => (event.type === 'me' ? 'ready' : undefined),
         1000 * scale,

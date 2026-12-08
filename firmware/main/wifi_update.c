@@ -1,9 +1,11 @@
 // See wifi_update.h.
 #include "wifi_update.h"
 
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include "board.h"
 #include "esp_app_desc.h"
 #include "esp_check.h"
@@ -18,6 +20,7 @@
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "logbuf.h"
 #include "lwip/sockets.h"
@@ -44,6 +47,8 @@ extern const char update_html_end[] asm("_binary_update_html_end");
 #define SAVED_JOIN_US (1500LL * 1000)        // after POST /network, the answer gets home before the channel moves
 #define BODY_MAX 4096
 #define SIG_LEN 64 // ECDSA P-256: r and s
+#define HELLO_EVERY_US (5LL * 1000 * 1000) // on the network, each screen says hello this often
+#define SCREENS_JSON_MAX 2048
 
 static httpd_handle_t s_server;
 static TaskHandle_t s_task;
@@ -57,6 +62,11 @@ static volatile wu_problem_t s_problem;
 static volatile int s_guests;
 static char s_address[16];             // on the network
 static esp_netif_t *s_ap_netif;        // its own Wi-Fi
+static esp_netif_t *s_sta_netif;       // on the network
+static int s_hello_sock = -1;          // hellos to and from the other screens on the network
+static int64_t s_hello_at_us;          // when to say hello next
+static wu_peers_t s_peers;             // the screens heard on the network
+static SemaphoreHandle_t s_peers_lock;
 static volatile int64_t s_join_at_us;  // when to try the network (again); 0: not waiting to
 static int s_tries;
 static volatile bool s_go_home;        // off the network: back on the radio link's channel when free
@@ -390,6 +400,32 @@ static esp_err_t info(httpd_req_t *req)
     return httpd_resp_sendstr(req, json);
 }
 
+// The screens on the network, this one first, so the website learns where
+// they all are from any one of them (Boards).
+static esp_err_t screens(httpd_req_t *req)
+{
+    int64_t now_ms = esp_timer_get_time() / 1000;
+    wu_peer_t self = {.heard_ms = now_ms};
+    snprintf(self.own, sizeof(self.own), "%s", s_own_name);
+    snprintf(self.board, sizeof(self.board), "%s", BOARD_ID);
+    snprintf(self.version, sizeof(self.version), "%s", ESPER_FIRMWARE_VERSION);
+    snprintf(self.address, sizeof(self.address), "%s", s_net == WU_NET_JOINED ? s_address : "");
+    char *json = malloc(SCREENS_JSON_MAX);
+    if (!json) {
+        return reply(req, "503 Service Unavailable", false, "Busy. Try again.");
+    }
+    xSemaphoreTake(s_peers_lock, portMAX_DELAY);
+    wu_peers_forget_old(&s_peers, now_ms);
+    size_t n = wu_screens_json(&s_peers, &self, now_ms, json, SCREENS_JSON_MAX);
+    xSemaphoreGive(s_peers_lock);
+    cors(req);
+    httpd_resp_set_type(req, "application/json");
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    esp_err_t err = httpd_resp_send(req, json, n ? (ssize_t)n : HTTPD_RESP_USE_STRLEN);
+    free(json);
+    return err;
+}
+
 static esp_err_t log_text(httpd_req_t *req)
 {
     char query[32], value[16];
@@ -706,12 +742,13 @@ static esp_err_t server_start(void)
     config.stack_size = 6144;
     config.recv_wait_timeout = 15;
     config.lru_purge_enable = true;
-    config.max_uri_handlers = 9;
+    config.max_uri_handlers = 10;
     config.uri_match_fn = httpd_uri_match_wildcard; // for OPTIONS on every address
     ESP_RETURN_ON_ERROR(httpd_start(&s_server, &config), TAG, "web server");
     const httpd_uri_t routes[] = {
         {.uri = "/", .method = HTTP_GET, .handler = page},
         {.uri = "/info", .method = HTTP_GET, .handler = info},
+        {.uri = "/screens", .method = HTTP_GET, .handler = screens},
         {.uri = "/log", .method = HTTP_GET, .handler = log_text},
         {.uri = "/serial", .method = HTTP_POST, .handler = serial},
         {.uri = "/media", .method = HTTP_POST, .handler = media},
@@ -723,6 +760,97 @@ static esp_err_t server_start(void)
         httpd_register_uri_handler(s_server, &routes[i]);
     }
     return ESP_OK;
+}
+
+// ---- Finding each other on the network ----
+
+static void hello_close(void)
+{
+    if (s_hello_sock >= 0) {
+        close(s_hello_sock);
+        s_hello_sock = -1;
+    }
+    xSemaphoreTake(s_peers_lock, portMAX_DELAY);
+    s_peers.count = 0;
+    xSemaphoreGive(s_peers_lock);
+}
+
+static bool hello_open(void)
+{
+    int fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    if (fd < 0) {
+        return false;
+    }
+    int yes = 1;
+    setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &yes, sizeof(yes));
+    struct sockaddr_in at = {.sin_family = AF_INET, .sin_port = htons(WU_HELLO_PORT), .sin_addr.s_addr = htonl(INADDR_ANY)};
+    if (bind(fd, (struct sockaddr *)&at, sizeof(at)) != 0) {
+        close(fd);
+        return false;
+    }
+    fcntl(fd, F_SETFL, O_NONBLOCK);
+    s_hello_sock = fd;
+    return true;
+}
+
+// To everyone on the network: the network's own broadcast address, so it
+// leaves by the network and not the screen's own Wi-Fi.
+static void hello_send(void)
+{
+    esp_netif_ip_info_t ip;
+    if (!s_sta_netif || esp_netif_get_ip_info(s_sta_netif, &ip) != ESP_OK || !ip.ip.addr) {
+        return;
+    }
+    char text[WU_HELLO_MAX];
+    size_t n = wu_hello(s_own_name, BOARD_ID, ESPER_FIRMWARE_VERSION, text, sizeof(text));
+    struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = htons(WU_HELLO_PORT)};
+    to.sin_addr.s_addr = ip.ip.addr | ~ip.netmask.addr;
+    if (n) {
+        sendto(s_hello_sock, text, n, 0, (struct sockaddr *)&to, sizeof(to));
+    }
+}
+
+// On the network: says hello now and then, and keeps who else did. Off it:
+// forgets them.
+static void hello_tick(int64_t now)
+{
+    if (s_net != WU_NET_JOINED) {
+        if (s_hello_sock >= 0) {
+            hello_close();
+        }
+        return;
+    }
+    if (s_hello_sock < 0) {
+        if (!hello_open()) {
+            return;
+        }
+        s_hello_at_us = now;
+    }
+    char text[WU_HELLO_MAX];
+    for (;;) {
+        struct sockaddr_in from;
+        socklen_t size = sizeof(from);
+        int n = recvfrom(s_hello_sock, text, sizeof(text), 0, (struct sockaddr *)&from, &size);
+        if (n <= 0) {
+            break;
+        }
+        char address[16];
+        inet_ntoa_r(from.sin_addr, address, sizeof(address));
+        xSemaphoreTake(s_peers_lock, portMAX_DELAY);
+        int heard = wu_hello_heard(&s_peers, text, (size_t)n, address, s_own_name, now / 1000);
+        xSemaphoreGive(s_peers_lock);
+        if (heard == 1) {
+            ESP_LOGI(TAG, "@heard a screen at %s", address);
+            s_hello_at_us = now; // a newcomer: say hello back straight away
+        }
+    }
+    if (now >= s_hello_at_us) {
+        hello_send();
+        s_hello_at_us = now + HELLO_EVERY_US;
+        xSemaphoreTake(s_peers_lock, portMAX_DELAY);
+        wu_peers_forget_old(&s_peers, now / 1000);
+        xSemaphoreGive(s_peers_lock);
+    }
 }
 
 // ---- The task ----
@@ -739,6 +867,7 @@ static void task(void *arg)
         if (s_busy) {
             continue;
         }
+        hello_tick(now);
         // Off the network: back on the radio link's channel, once no phone would be dropped.
         if (s_go_home && !s_guests && s_net != WU_NET_JOINING && s_net != WU_NET_JOINED) {
             s_go_home = esp_wifi_set_channel(HOME_CHANNEL, WIFI_SECOND_CHAN_NONE) != ESP_OK;
@@ -817,10 +946,12 @@ esp_err_t wifi_update_init(void)
     ESP_RETURN_ON_ERROR(esp_netif_init(), TAG, "network");
     esp_err_t err = esp_event_loop_create_default();
     ESP_RETURN_ON_FALSE(err == ESP_OK || err == ESP_ERR_INVALID_STATE, err, TAG, "event loop");
-    esp_netif_t *sta = esp_netif_create_default_wifi_sta();
-    if (sta) {
-        esp_netif_set_hostname(sta, s_hostname);
+    s_sta_netif = esp_netif_create_default_wifi_sta();
+    if (s_sta_netif) {
+        esp_netif_set_hostname(s_sta_netif, s_hostname);
     }
+    s_peers_lock = xSemaphoreCreateMutex();
+    ESP_RETURN_ON_FALSE(s_peers_lock, ESP_ERR_NO_MEM, TAG, "peers lock");
     s_ap_netif = esp_netif_create_default_wifi_ap(); // 192.168.4.1, handing out addresses to whoever joins
     esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, NULL);
     esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_event, NULL);
@@ -869,7 +1000,7 @@ void wifi_update_start(void)
     if (server_start() != ESP_OK) {
         ESP_LOGW(TAG, "web server didn't start");
     }
-    if (xTaskCreate(task, "wifi", 3072, NULL, 4, &s_task) != pdPASS) {
+    if (xTaskCreate(task, "wifi", 4096, NULL, 4, &s_task) != pdPASS) {
         ESP_LOGW(TAG, "no memory for the Wi-Fi task");
     }
     ESP_LOGI(TAG, "own Wi-Fi %s at http://192.168.4.1/%s%s", s_own_name, s_ssid[0] ? "; network " : "", s_ssid);

@@ -1,6 +1,6 @@
-/* The Boards page: the board plugged in, the boards it runs, and adding one. */
+/* The Boards page: finding your screens on the network, the list, and putting a screen on it. */
 
-/* One column at every width: the board plugged in, then the ones it runs. */
+/* One column at every width: your screens, then putting one on the network. */
 .page-main.boards-page {
   display: flex;
   flex-direction: column;
@@ -157,7 +157,18 @@
   padding-left: 20px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 16px;
   line-height: 22px;
+}
+
+/* Each step keeps its number: spaced inside without turning the item into a flex box. */
+.boards-add__steps > li > * + * {
+  margin-top: 8px;
+}
+
+.boards-add__tell {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 

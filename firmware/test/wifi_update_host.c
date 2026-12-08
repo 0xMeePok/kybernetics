@@ -17,12 +17,20 @@
 //   qr MASK|TEXT          -> "MASK ROWS": the mask used (-1: too long) and the
 //                            QR code's rows of 0 and 1, joined by "/"
 //   wifiqr NAME|PASSWORD  -> what a phone's camera reads to join, or "-"
+//   hello OWN|BOARD|VER   -> the hello a screen broadcasts, or "-"
+//   heard MS|ADDRESS|TEXT -> 1 new, 0 known, -1 ignored: a hello heard by this
+//                            screen (ESPER-5E1F00), kept from line to line
+//   forget MS             -> how many are left once the old ones are gone
+//   screens MS            -> GET /screens, this screen (172.20.10.2) first
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "wifi_update_core.h"
 
 // Splits `text` at each '|' in place, keeping empty parts. Returns how many.
+static wu_peers_t s_peers;
+static const wu_peer_t SELF = {"ESPER-5E1F00", "c3-mini", "1.27.0", "172.20.10.2", 0};
+
 static int split(char *text, char **parts, int max)
 {
     int n = 0;
@@ -149,6 +157,25 @@ int main(void)
             char *p[2];
             char out[128];
             puts(split(rest, p, 2) == 2 && wu_wifi_qr_text(p[0], p[1], out, sizeof(out)) ? out : "-");
+        } else if (strncmp(line, "hello ", 6) == 0) {
+            char *p[3];
+            char out[WU_HELLO_MAX];
+            puts(split(rest, p, 3) == 3 && wu_hello(p[0], p[1], p[2], out, sizeof(out)) ? out : "-");
+        } else if (strncmp(line, "heard ", 6) == 0) {
+            char *p[3];
+            if (split(rest, p, 3) != 3) {
+                puts("?");
+                continue;
+            }
+            printf("%d\n", wu_hello_heard(&s_peers, p[2], strlen(p[2]), p[1], SELF.own, atoll(p[0])));
+        } else if (strncmp(line, "forget ", 7) == 0) {
+            wu_peers_forget_old(&s_peers, atoll(rest));
+            printf("%d\n", s_peers.count);
+        } else if (strncmp(line, "screens ", 8) == 0) {
+            wu_peer_t self = SELF;
+            self.heard_ms = atoll(rest);
+            char out[2048];
+            puts(wu_screens_json(&s_peers, &self, atoll(rest), out, sizeof(out)) ? out : "-");
         } else {
             puts("?");
         }

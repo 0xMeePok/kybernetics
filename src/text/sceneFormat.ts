@@ -74,14 +74,6 @@ export function hex565(hex: string): number {
   return rgb565((value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff)
 }
 
-/** RGB565 back to 8-bit RGB, for showing it. */
-export function rgbOf565(value: number): [number, number, number] {
-  const r = (value >> 11) & 0x1f
-  const g = (value >> 5) & 0x3f
-  const b = value & 0x1f
-  return [(r << 3) | (r >> 2), (g << 2) | (g >> 4), (b << 3) | (b >> 2)]
-}
-
 function backgroundBytes(background: SceneBackground): number {
   if (background.kind === 'picture') return background.pixels.length * 2
   if (background.kind === 'gif') return background.bytes.length

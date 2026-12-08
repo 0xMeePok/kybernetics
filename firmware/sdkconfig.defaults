@@ -28,6 +28,11 @@ CONFIG_ESPER_LINK=y
 CONFIG_ESP_WIFI_SOFTAP_SUPPORT=y
 # Phones send long headers when they check for a sign-in page on its Wi-Fi.
 CONFIG_HTTPD_MAX_REQ_HDR_LEN=1024
+# Pictures and updates over Wi-Fi: a TCP window of 8 segments (11.5 KB)
+# rather than ESP-IDF's 4, so the phone keeps sending while the screen
+# erases and writes flash, and room in the mailbox for all 8.
+CONFIG_LWIP_TCP_WND_DEFAULT=11520
+CONFIG_LWIP_TCP_RECVMBOX_SIZE=12
 CONFIG_ESP_WIFI_ENTERPRISE_SUPPORT=n
 CONFIG_LWIP_IPV6=n
 CONFIG_BT_ENABLED=n

@@ -13,6 +13,7 @@ import { browserDriver, setFlashDriver, type FlashDriver } from './flash/useFlas
 import { UsbError } from './flash/usb.ts'
 import { fakeScreenWifi } from './flash/fakeScreenWifi.ts'
 import { setScreenWifi } from './flash/screenWifi.ts'
+import { pageLoaded } from './pageLoaded.ts'
 
 class FakeImage {
   onload: (() => void) | null = null
@@ -133,6 +134,7 @@ async function mount(path: '/pictures' | '/screens' = '/pictures') {
   document.body.append(container)
   root = createRoot(container)
   await act(async () => root?.render(<App />))
+  await pageLoaded()
   await settle()
   return container
 }

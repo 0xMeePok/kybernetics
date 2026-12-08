@@ -12,6 +12,7 @@ import { setScreenWifi } from './flash/screenWifi.ts'
 import { MEDIA_HEADER_BYTES } from './flashLayout.ts'
 import { forgetScreen, resetLinked, sendTargetNow, setSendTarget, type NetworkScreen } from './link/linked.ts'
 import { parseShots } from './shots/shotsCore.ts'
+import { pageLoaded } from './pageLoaded.ts'
 
 let root: Root | null = null
 /** The firmware this site has, for every board. */
@@ -91,6 +92,7 @@ async function mount(path: string) {
   document.body.append(container)
   root = createRoot(container)
   await act(async () => root?.render(<App />))
+  await pageLoaded()
   await settle()
   return container
 }
@@ -141,19 +143,20 @@ describe('Boards page', () => {
   it('has no main screen, radio or update panel: every screen joins one network', async () => {
     await mount('/boards')
     const text = document.body.textContent ?? ''
-    expect(text).toContain('Your screens on one network')
+    expect(text).toContain('Your screens')
+    expect(text).toContain('Put a screen on the network')
     expect(text).not.toContain('main screen')
     expect(text).not.toContain('by radio')
     expect(text).not.toContain('Update your')
     expect(rows()).toEqual([])
   })
 
-  it("adds a screen: joined over its own Wi-Fi, it's told the network and listed at its address there", async () => {
+  it("puts a screen on the network: joined over its own Wi-Fi, it's told the network and listed at its address there", async () => {
     const screen = fakeScreenWifi({ own: MAIN })
     await mount('/boards')
-    await type('Wi-Fi network name', HOTSPOT)
-    await type('Wi-Fi password', 'secret123')
-    await click(button(`Add ${MAIN}`), 100)
+    await type('Your network’s name', HOTSPOT)
+    await type(`${HOTSPOT}’s password`, 'secret123')
+    await click(button(`Put ${MAIN} on ${HOTSPOT}`), 100)
     expect(screen.networks).toEqual([HOTSPOT])
     expect(document.body.textContent).toContain(`${MAIN} joined ${HOTSPOT} at ${MAIN_IP}`)
     expect(rows()).toEqual([MAIN])
@@ -166,9 +169,9 @@ describe('Boards page', () => {
   it('refuses a password Wi-Fi wouldn’t take, without telling the screen', async () => {
     const screen = fakeScreenWifi({ own: MAIN })
     await mount('/boards')
-    await type('Wi-Fi network name', HOTSPOT)
-    await type('Wi-Fi password', 'short')
-    await click(button(`Add ${MAIN}`))
+    await type('Your network’s name', HOTSPOT)
+    await type(`${HOTSPOT}’s password`, 'short')
+    await click(button(`Put ${MAIN} on ${HOTSPOT}`))
     expect(screen.networks).toEqual([])
     expect(document.querySelector('.boards-add [role="alert"]')).toBeTruthy()
   })
@@ -178,16 +181,18 @@ describe('Boards page', () => {
     onHotspot()
     await mount('/boards')
     expect(document.body.textContent).toContain(`Connected through ${MAIN}`)
-    await click(button('Check your screens'), 100)
+    await click(button('Look again'), 100)
     expect(document.body.textContent).toContain('2 of 3 screens answered.')
+    // A screen older than 1.27.0 can't say who else is there.
+    expect(document.body.textContent).toContain('update your screens to 1.27.0 or newer')
     expect(row('Bar left').textContent).toContain('Answering')
     expect(row('Door').textContent).toContain('Not answering last time')
   })
 
-  it('offers to connect to the screens it knows when this page reaches none', async () => {
+  it('offers to find the screens it knows when this page reaches none', async () => {
     knownScreens()
     await mount('/boards')
-    expect(button('Connect to your screens')).toBeTruthy()
+    expect(button('Find your screens')).toBeTruthy()
     expect(rows()).toEqual([MAIN, 'Bar left', 'Door'])
   })
 
@@ -200,10 +205,10 @@ describe('Boards page', () => {
     expect(window.location.pathname).toBe('/update')
   })
 
-  it('sends to one screen from its row', async () => {
+  it('chooses what one screen shows from its row', async () => {
     knownScreens()
     await mount('/boards')
-    await click(button('Send to it', row('Door')))
+    await click(button('Choose what it shows', row('Door')))
     expect(sendTargetNow()).toEqual([DOOR])
     expect(window.location.pathname).toBe('/pictures')
   })
@@ -220,6 +225,42 @@ describe('Boards page', () => {
     await click(button('Remove it', row('Bar right')))
     expect(screen.peers.get(BAR_IP)?.networks).toEqual([''])
     expect(rows()).toEqual([MAIN, 'Door'])
+  })
+})
+
+describe('finding every screen through one', () => {
+  const heard = (version = '1.27.0') => [
+    { own: MAIN, address: MAIN_IP, board: 'devkit-30', version },
+    { own: BAR, address: BAR_IP, board: 'c3-mini', version },
+    { own: DOOR, address: DOOR_IP, board: 'devkit-30', version },
+  ]
+
+  it('lists every screen the connected one hears, not only those added from this browser', async () => {
+    localStorage.setItem('kybernetics:network-screens', JSON.stringify([entry(MAIN, MAIN, MAIN_IP)]))
+    fakeScreenWifi(
+      { own: MAIN, network: 'joined', networkName: HOTSPOT, address: MAIN_IP, version: '1.27.0' },
+      { address: `http://${MAIN_IP}/`, heard: heard(), others: { [BAR_IP]: { own: BAR }, [DOOR_IP]: { own: DOOR } } },
+    )
+    await mount('/boards')
+    await click(button('Look again'), 100)
+    expect(rows()).toEqual([MAIN, BAR, DOOR])
+    expect(row(BAR).textContent).toContain(BAR_IP)
+    expect(document.body.textContent).toContain('3 of 3 screens answered.')
+  })
+
+  it('from a new browser, learns them all over one screen’s own Wi-Fi', async () => {
+    fakeScreenWifi({ own: MAIN, network: 'joined', networkName: HOTSPOT, address: MAIN_IP, version: '1.27.0' }, { heard: heard() })
+    await mount('/boards')
+    expect(document.body.textContent).toContain(`${MAIN} is on ${HOTSPOT} at ${MAIN_IP}, and hears 2 more screens there.`)
+    expect(rows()).toEqual([MAIN, BAR, DOOR])
+    expect(row(DOOR).textContent).toContain(DOOR_IP)
+  })
+
+  it('keeps the address a screen was last heard at', async () => {
+    knownScreens()
+    fakeScreenWifi({ own: MAIN, network: 'joined', networkName: HOTSPOT, address: MAIN_IP }, { heard: [{ own: DOOR, address: '172.20.10.9', board: 'devkit-30', version: '1.27.0' }] })
+    await mount('/boards')
+    expect(row('Door').textContent).toContain('172.20.10.9')
   })
 })
 
@@ -306,6 +347,19 @@ describe('sending to screens on the shared network', () => {
     await click(button('Send to Door'), 200)
     expect(document.querySelector('[role="alert"]')).toBeTruthy()
     expect(document.body.textContent).not.toContain(FLASH_COPY.doneLinked)
+  })
+
+  it('still sends to the screens that answer when one of several doesn’t, and marks that one', async () => {
+    knownScreens()
+    setSendTarget([BAR, DOOR])
+    const screen = onHotspot()
+    await mount('/shots')
+    await click(button('Send to Bar left and Door'), 300)
+    expect(screen.peers.get(BAR_IP)?.media).toHaveLength(1)
+    expect(document.querySelector('[role="alert"]')).toBeTruthy()
+    const saved = JSON.parse(localStorage.getItem('kybernetics:network-screens') ?? '[]') as NetworkScreen[]
+    expect(saved.find((item) => item.mac === DOOR)?.on).toBe(false)
+    expect(saved.find((item) => item.mac === BAR)?.on).toBe(true)
   })
 
   it('offers no other screens over a screen’s own Wi-Fi', async () => {

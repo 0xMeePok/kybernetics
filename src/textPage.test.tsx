@@ -7,6 +7,7 @@ import App from './App.tsx'
 import { listDesigns } from './text/designsDb.ts'
 import { hexToHsv, hsvToHex } from './text/color.ts'
 import { keepDraft } from './text/draft.ts'
+import { pageLoaded } from './pageLoaded.ts'
 
 let root: Root | null = null
 
@@ -41,6 +42,7 @@ async function mount() {
   await act(async () => {
     root?.render(<App />)
   })
+  await pageLoaded()
   await settle()
   return container
 }

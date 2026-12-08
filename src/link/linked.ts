@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { currentScreenWifi, subscribeScreenWifi, type ScreenInfo } from '../flash/screenWifi.ts'
-import type { LinkedBoard } from './hubLines.ts'
+import { currentScreenWifi, subscribeScreenWifi, type HeardScreen, type ScreenInfo } from '../flash/screenWifi.ts'
 
 /**
  * Boards: screens that joined one Wi-Fi network together (a phone's hotspot or home Wi-Fi), and
@@ -10,7 +9,19 @@ import type { LinkedBoard } from './hubLines.ts'
  *
  * Each screen's `mac` is its own Wi-Fi's name ("ESPER-A1B2C3"), the same on every network.
  */
-export type NetworkScreen = LinkedBoard & {
+export type NetworkScreen = {
+  /** Its own Wi-Fi's name. */
+  mac: string
+  name: string
+  /** Answered the last time it was asked. */
+  on: boolean
+  rssi: number | null
+  board: string | null
+  version: string | null
+  /** What it shows: the media kind, CRC and size, after a send from here. */
+  kind: number | null
+  crc32: number | null
+  length: number | null
   /** Its address on the shared network ("172.20.10.4"), as it said last. */
   address: string
 }
@@ -120,6 +131,17 @@ export function rememberScreen(info: ScreenInfo, on = true) {
   }
   if (old && (Object.keys(entry) as (keyof NetworkScreen)[]).every((key) => entry[key] === old[key])) return
   save(old ? all.map((screen) => (screen.mac === entry.mac ? entry : screen)) : [...all, entry])
+}
+
+/**
+ * Screens another screen heard on the network (GET /screens): each one added, or its address
+ * brought up to date. Those not on the network yet (no address) are left out.
+ */
+export function rememberHeardScreens(heard: HeardScreen[]) {
+  for (const item of heard) {
+    if (!/^ESPER-[0-9A-F]{6}$/.test(item.own) || !item.address) continue
+    rememberScreen({ own: item.own, address: item.address, board: item.board, version: item.version, network: 'joined' } as ScreenInfo, true)
+  }
 }
 
 /** After a send or a check: what the site now knows about one screen. */

@@ -171,7 +171,7 @@ export function useFlash({ screen, budget, source, identity, brightness }: Optio
     return null
   }, [log])
 
-  // Kept for the Wi-Fi page, to join this screen again.
+  // Kept for the Boards page, to join this screen again.
   useEffect(() => {
     if (ownWifi) rememberOwnWifi(ownWifi)
   }, [ownWifi])
@@ -394,9 +394,10 @@ export function useFlash({ screen, budget, source, identity, brightness }: Optio
   }
 
   /**
-   * Straight to each of `to` on the shared network, one after another, through the screen this
-   * page reaches there. With `last` false, more follows (this screen), so it doesn't say it's done.
-   * True if it all went.
+   * Straight to each of `to` on the shared network, all at once, through the screen this page
+   * reaches there: each screen saves at its own pace, so the wait is the slowest one's rather than
+   * all of theirs. With `last` false, more follows (this screen), so it doesn't say it's done. True
+   * if it all went.
    */
   async function sendOverNetwork(to: NetworkScreen[], last = true): Promise<boolean> {
     const bridge = currentScreenWifi()
@@ -404,23 +405,32 @@ export function useFlash({ screen, budget, source, identity, brightness }: Optio
       setState({ phase: 'error', route: 'link', problem: 'no-network' })
       return false
     }
-    let current: NetworkScreen | null = null
     try {
       setState({ phase: 'preparing', route: 'link' })
       const image = await prepareImage(activeDriver, false)
       const header = readMediaHeader(image)
-      for (const [index, board] of to.entries()) {
-        current = board
-        const progress = (fraction: number) =>
-          setState({ phase: 'sending', route: 'link', fraction: (index + fraction) / to.length, to: board.name })
-        progress(0)
-        await bridge.peer(board.address).sendMedia(image, progress)
-        updateLinkedBoard(board.mac, { on: true, ...(header ? { kind: null, crc32: header.crc32, length: header.length } : {}) })
+      const label = to.length === 1 ? to[0]!.name : `${to.length} screens`
+      const fractions = to.map(() => 0)
+      const show = () => setState({ phase: 'sending', route: 'link', fraction: fractions.reduce((all, part) => all + part, 0) / to.length, to: label })
+      show()
+      const results = await Promise.allSettled(
+        to.map(async (board, index) => {
+          await bridge.peer(board.address).sendMedia(image, (fraction) => {
+            fractions[index] = fraction
+            show()
+          })
+          updateLinkedBoard(board.mac, { on: true, ...(header ? { kind: null, crc32: header.crc32, length: header.length } : {}) })
+        }),
+      )
+      const failed = results.flatMap((result, index) => (result.status === 'rejected' ? [{ board: to[index]!, reason: result.reason as unknown }] : []))
+      if (failed.length) {
+        for (const { board } of failed) updateLinkedBoard(board.mac, { on: false })
+        fail('link', failed[0]!.reason)
+        return false
       }
       if (last) setState({ phase: 'done', route: 'link' })
       return true
     } catch (error) {
-      if (current) updateLinkedBoard(current.mac, { on: false })
       fail('link', error)
       return false
     }

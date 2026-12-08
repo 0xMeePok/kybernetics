@@ -106,7 +106,7 @@ describe.skipIf(!hasCompiler)('the QR code a new screen shows', () => {
     expect(ask('wifiqr My;Net|pa:ss,wo\\rd"')[0]).toBe('WIFI:T:WPA;S:My\\;Net;P:pa\\:ss\\,wo\\\\rd\\";;')
   })
 
-  it('is the same text the website’s Wi-Fi page draws', () => {
+  it('is the same text the website’s QR codes on the Boards page hold', () => {
     for (const [name, password] of [
       ['ESPER-A1B2C3', '482177305512'],
       ['My;Net', 'pa:ss,wo\\rd"'],
@@ -235,6 +235,60 @@ describe.skipIf(!hasCompiler)('what the screen accepts', () => {
     expect(ask(`hex ${sig}|64`)).toEqual([sig])
     expect(ask(`hex ${sig.toUpperCase()}|64`)).toEqual([sig])
     expect(ask(`hex ${sig.slice(2)}|64`, `hex ${sig}00|64`, `hex ${'zz'.repeat(64)}|64`)).toEqual(['-', '-', '-'])
+  })
+})
+
+describe.skipIf(!hasCompiler)('screens finding each other on the network', () => {
+  const hello = (own: string, board = 'c3-mini', version = '1.27.0') => `ESPER1 ${own} ${board} ${version}`
+
+  it('says hello with its own Wi-Fi’s name, its board and its version', () => {
+    expect(ask('hello ESPER-A1B2C3|c3-mini|1.27.0')).toEqual([hello('ESPER-A1B2C3')])
+  })
+
+  it('keeps the screens it hears, at the address each hello came from, itself first', () => {
+    const out = ask(
+      `heard 1000|172.20.10.4|${hello('ESPER-A1B2C3')}`,
+      `heard 3000|172.20.10.4|${hello('ESPER-A1B2C3')}`,
+      `heard 4000|172.20.10.6|${hello('ESPER-0000AA', 'devkit-30', '1.26.0')}`,
+      // Its own hello, back from the network.
+      `heard 4000|172.20.10.2|${hello('ESPER-5E1F00')}`,
+      'screens 6000',
+    )
+    expect(out.slice(0, 4)).toEqual(['1', '0', '1', '-1'])
+    expect(JSON.parse(out[4]!)).toEqual({
+      screens: [
+        { own: 'ESPER-5E1F00', address: '172.20.10.2', board: 'c3-mini', version: '1.27.0', heard: 0 },
+        { own: 'ESPER-A1B2C3', address: '172.20.10.4', board: 'c3-mini', version: '1.27.0', heard: 3 },
+        { own: 'ESPER-0000AA', address: '172.20.10.6', board: 'devkit-30', version: '1.26.0', heard: 2 },
+      ],
+    })
+  })
+
+  it('ignores anything that isn’t a hello, so nothing odd reaches the website', () => {
+    const odd = [
+      'hello',
+      'ESPER1 ESPER-A1B2C3 c3-mini',
+      'ESPER1 ESPER-A1B2C3 c3-mini 1.27.0 extra',
+      'ESPER1 ESPER-A1B2C3  c3-mini 1.27.0',
+      'ESPER2 ESPER-A1B2C3 c3-mini 1.27.0',
+      'ESPER1 esper-a1b2c3 c3-mini 1.27.0',
+      'ESPER1 ESPER-A1B2CG c3-mini 1.27.0',
+      'ESPER1 ESPER-A1B2C3 c3"mini 1.27.0',
+      'ESPER1 ESPER-A1B2C3 c3-mini <b>',
+      `ESPER1 ESPER-A1B2C3 ${'x'.repeat(16)} 1.27.0`,
+    ]
+    expect(ask(...odd.map((text) => `heard 1000|172.20.10.4|${text}`))).toEqual(odd.map(() => '-1'))
+    expect(ask(`heard 1000|172.20.10.4"|${hello('ESPER-A1B2C3')}`)).toEqual(['-1'])
+  })
+
+  it('forgets a screen not heard for 30 s, and makes room for a new one when full', () => {
+    const many = Array.from({ length: 17 }, (_, i) => `heard ${1000 + i}|172.20.10.${10 + i}|${hello(`ESPER-0000${(i + 16).toString(16).toUpperCase()}`)}`)
+    const out = ask(...many, 'screens 2000', 'forget 31005', 'forget 40000')
+    const listed = (JSON.parse(out[17]!) as { screens: { own: string }[] }).screens.map((item) => item.own)
+    expect(listed).toHaveLength(17) // itself and 16 others
+    expect(listed).not.toContain('ESPER-000010') // heard first: made room
+    expect(listed).toContain('ESPER-000020')
+    expect(out.slice(18)).toEqual(['11', '0'])
   })
 })
 

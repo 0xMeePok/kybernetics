@@ -37,11 +37,7 @@ const COPY: Record<PageId, { tagline: string; subtitle: string }> = {
   },
   boards: {
     tagline: 'Run several screens on one network.',
-    subtitle: 'Put every screen on one Wi-Fi network, your phone’s hotspot or your home Wi-Fi, then send to any of them from the other pages.',
-  },
-  wifi: {
-    tagline: 'Join a screen’s own Wi-Fi again.',
-    subtitle: 'The QR code, Wi-Fi name and password of each screen you’ve connected to, kept in this browser.',
+    subtitle: 'Put every screen on one Wi-Fi network, your phone’s hotspot or your home Wi-Fi. Find them all from here, then choose what each one shows.',
   },
   update: {
     tagline: 'Get the newest version on your screen.',

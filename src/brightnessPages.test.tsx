@@ -4,6 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import App from './App.tsx'
+import { pageLoaded } from './pageLoaded.ts'
 
 let root: Root | null = null
 
@@ -28,6 +29,7 @@ async function mountAt(path: string) {
   document.body.append(container)
   root = createRoot(container)
   await act(async () => root?.render(<App />))
+  await pageLoaded()
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 40))
   })

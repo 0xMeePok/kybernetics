@@ -60,14 +60,8 @@ export type FlashProblem =
   | 'hub-old'
   | 'hub-radio-off'
   | 'hub-silent'
-  | 'hub-child'
   | 'linked-off'
-  | 'linked-busy'
-  | 'linked-too-big'
-  | 'linked-damaged'
-  | 'linked-lost'
   | 'linked-flash'
-  | 'linked-other-board'
   | 'no-network'
 
 const MESSAGES: Record<FlashProblem, string> = {
@@ -90,16 +84,8 @@ const MESSAGES: Record<FlashProblem, string> = {
     'Your main screen has firmware from before linking. Update it first on the Update page (over Wi-Fi, or with its USB cable), then try again.',
   'hub-radio-off': "The radio on the board plugged in didn't start. Restart it from the serial panel and try again.",
   'hub-silent': 'The board plugged in stopped answering. Unplug it, plug it back in, and try again.',
-  'hub-child':
-    'The board plugged in is itself linked to another board, so it can’t send to others. Make it leave on the Boards page first.',
   'linked-off': "That board didn't answer. Check it's switched on and near the board plugged in, then try again.",
-  'linked-busy': 'That board is busy with another send. Try again in a moment.',
-  'linked-too-big': "That's too big for the other board's memory.",
-  'linked-damaged': 'It arrived damaged at the other board, so it kept what it had. Try again.',
-  'linked-lost': 'The send was interrupted part way. Try again.',
   'linked-flash': "The other board couldn't save it. Try again; if it keeps happening, update that board over USB.",
-  'linked-other-board':
-    'That board is a different kind from the one plugged in, so it can’t take this board’s firmware. Plug it in and update it over USB.',
   'no-network':
     'Your other screens are on your shared Wi-Fi network. Put your phone on that network, then connect to one of them on the Boards page.',
 }
@@ -118,14 +104,8 @@ const HUB_PROBLEMS: Record<HubError['problem'], FlashProblem> = {
   'old-firmware': 'hub-old',
   'radio-off': 'hub-radio-off',
   'no-answer': 'hub-silent',
-  child: 'hub-child',
   off: 'linked-off',
-  busy: 'linked-busy',
-  'too-big': 'linked-too-big',
-  damaged: 'linked-damaged',
-  lost: 'linked-lost',
   failed: 'linked-flash',
-  'other-board': 'linked-other-board',
 }
 
 /** Turns anything thrown during a send into a plain problem. */

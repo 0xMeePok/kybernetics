@@ -1,5 +1,5 @@
 import type { Firmware } from './firmware.ts'
-import { encodeRpc, IMPROV_COMMAND, IMPROV_ERROR, IMPROV_STATE, ImprovParser, type ImprovPacket } from './improv.ts'
+import { ImprovFilter } from './improv.ts'
 import { md5Hex } from './md5.ts'
 
 /** USB-to-serial chips found on ESP32 boards. The ESPER DevKit uses a CP2102. */
@@ -11,7 +11,7 @@ export const USB_FILTERS: SerialPortFilter[] = [
 ]
 
 const FLASH_BAUD = 460800
-const IMPROV_BAUD = 115200
+const BAUD = 115200
 
 export type UsbProblem = 'busy' | 'no-response' | 'stalled' | 'wrong-chip' | 'unplugged' | 'verify-failed'
 
@@ -57,7 +57,7 @@ function chipName(name: string): string {
 /**
  * Writes the parts with esptool-js (Espressif's flasher, loaded on demand). Each part is checked
  * against the MD5 the ESP32 works out from its flash afterwards. esptool-js's own messages go to
- * `onLog`. The screen stays in the flasher until `ImprovLink.open` restarts it, so its whole boot
+ * `onLog`. The screen stays in the flasher until `UsbLink.open` restarts it, so its whole boot
  * log can be read. `onProgress` gets 0–1 across all parts.
  */
 /** A send that neither moves on nor says anything for this long has stalled. */
@@ -116,7 +116,7 @@ async function flash(
     const loader = new ESPLoader({
       transport,
       baudrate: FLASH_BAUD,
-      romBaudrate: IMPROV_BAUD,
+      romBaudrate: BAUD,
       terminal: { clean: () => {}, write: onLog, writeLine: (line) => onLog(`${line}\n`) },
     })
     try {
@@ -158,7 +158,7 @@ async function flash(
 }
 
 export type LinkOptions = {
-  /** Everything the screen prints that isn't an Improv packet: its boot messages and logs. */
+  /** Everything the screen prints: its boot messages and logs. */
   onText?: (bytes: Uint8Array) => void
   /** Called once when the port goes away or is closed. */
   onClose?: () => void
@@ -170,7 +170,7 @@ export type LinkOptions = {
  * Which connection holds each port open. Every page keeps its own, and leaving a page doesn't
  * close it, so the next open (from another page, or a USB install) closes it first.
  */
-const openLinks = new Map<SerialPort, ImprovLink>()
+const openLinks = new Map<SerialPort, UsbLink>()
 
 /** Closes whatever connection this site still holds on the port, if any. */
 export async function releasePort(port: SerialPort): Promise<void> {
@@ -180,37 +180,34 @@ export async function releasePort(port: SerialPort): Promise<void> {
 const alreadyOpen = (error: unknown) => error instanceof Error && /already open/i.test(error.message)
 
 /**
- * The screen's USB serial port at 115200 baud, once the player is running: Improv Serial for the
- * Wi-Fi details, and the screen's own log output.
+ * The screen's USB serial port at 115200 baud, once the player is running: the screen's own log
+ * output, and lines for its commands. Older players' Improv Serial packets are taken out of the log.
  */
-export class ImprovLink {
+export class UsbLink {
   private readonly port: SerialPort
   private readonly options: LinkOptions
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null
-  private readonly parser = new ImprovParser()
-  private waiters: Array<(packet: ImprovPacket) => void> = []
+  private readonly filter = new ImprovFilter()
   private closed = false
-  state: number | null = null
-  urls: string[] = []
 
   private constructor(port: SerialPort, options: LinkOptions) {
     this.port = port
     this.options = options
   }
 
-  static async open(port: SerialPort, options: LinkOptions = {}): Promise<ImprovLink> {
+  static async open(port: SerialPort, options: LinkOptions = {}): Promise<UsbLink> {
     await releasePort(port)
     try {
-      await port.open({ baudRate: IMPROV_BAUD })
+      await port.open({ baudRate: BAUD })
     } catch (error) {
       // Still open from something this site lost track of: close it and try once more.
       if (!alreadyOpen(error)) throw error
       await port.close().catch(() => {})
-      await port.open({ baudRate: IMPROV_BAUD })
+      await port.open({ baudRate: BAUD })
     }
     // Leave EN and BOOT alone, so the screen keeps running.
     await port.setSignals({ dataTerminalReady: false, requestToSend: false })
-    const link = new ImprovLink(port, options)
+    const link = new UsbLink(port, options)
     openLinks.set(port, link)
     void link.readLoop()
     if (options.restart) await link.restart()
@@ -231,12 +228,7 @@ export class ImprovLink {
         for (;;) {
           const { value, done } = await this.reader.read()
           if (done) break
-          for (const packet of this.parser.push(value)) {
-            if (packet.type === 'state') this.state = packet.state
-            if (packet.type === 'result' && packet.strings.length) this.urls = packet.strings
-            for (const wake of this.waiters.splice(0)) wake(packet)
-          }
-          const text = this.parser.takeText()
+          const text = this.filter.push(value)
           if (text.length) this.options.onText?.(text)
         }
       } catch {
@@ -266,59 +258,6 @@ export class ImprovLink {
     } finally {
       writer.releaseLock()
     }
-  }
-
-  private next(timeoutMs: number): Promise<ImprovPacket | null> {
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        this.waiters = this.waiters.filter((entry) => entry !== wake)
-        resolve(null)
-      }, timeoutMs)
-      const wake = (packet: ImprovPacket) => {
-        clearTimeout(timer)
-        resolve(packet)
-      }
-      this.waiters.push(wake)
-    })
-  }
-
-  /**
-   * Waits for the player to start and join the Wi-Fi it already knows. Resolves with its
-   * addresses when it is on the Wi-Fi, or [] when it needs Wi-Fi details.
-   */
-  async waitForPlayer(timeoutMs = 20000, settleMs = 8000): Promise<string[]> {
-    const start = Date.now()
-    let firstAnswer: number | null = null
-    while (Date.now() - start < timeoutMs) {
-      await this.send(encodeRpc(IMPROV_COMMAND.state))
-      const until = Date.now() + 1000
-      while (Date.now() < until) {
-        const packet = await this.next(until - Date.now())
-        if (!packet) break
-        firstAnswer ??= Date.now()
-        if (this.state === IMPROV_STATE.provisioned && this.urls.length) return this.urls
-      }
-      // Once the player answers, give a saved network a few seconds to connect.
-      if (firstAnswer !== null && Date.now() - firstAnswer >= settleMs) return []
-    }
-    if (firstAnswer === null) throw new UsbError('no-response', 'The player did not answer over USB.')
-    return []
-  }
-
-  /** Sends the Wi-Fi details. Resolves with the screen's addresses once it has joined. */
-  async joinWifi(ssid: string, password: string): Promise<string[]> {
-    this.urls = []
-    await this.send(encodeRpc(IMPROV_COMMAND.wifi, [ssid, password]))
-    const end = Date.now() + 40000
-    while (Date.now() < end) {
-      const packet = await this.next(end - Date.now())
-      if (!packet) break
-      if (packet.type === 'error' && packet.error === IMPROV_ERROR.unableToConnect) {
-        throw new Error('wifi-failed')
-      }
-      if (packet.type === 'result' && packet.command === IMPROV_COMMAND.wifi) return packet.strings
-    }
-    throw new Error('wifi-failed')
   }
 
   async close() {

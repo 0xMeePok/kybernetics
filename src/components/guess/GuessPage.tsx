@@ -306,28 +306,20 @@ export default function GuessPage() {
           <FlashPanel
             state={flash.state}
             blocked={blocked}
-            screenUrl={flash.device?.url ?? null}
-            connect={flash.connect}
-            onConnect={flash.connectScreen}
-            onKeepAddress={flash.keepAddress}
-            onForgetScreen={flash.forgetScreen}
             usbAvailable={flash.usbAvailable}
             board={flash.board}
             onChooseBoard={flash.chooseBoard}
             onStartWifi={flash.startWifi}
             onStartUsb={flash.startUsb}
             onStartLinked={flash.startLinked}
-            onStartScreenPage={flash.startScreenPage}
             onDismiss={flash.dismiss}
-            onSubmitWifi={(ssid, password) => void flash.submitWifi(ssid, password)}
-            onSkipWifi={flash.skipWifi}
             ownWifi={flash.ownWifi}
           />
           <p className="helper guess-page__send-note">
             Sending puts Forehead on your screen: {index ? index.decks : 0} {index?.decks === 1 ? 'deck' : 'decks'}, {totalWords} words,{' '}
             {saved.seconds} s a round, held with its pins on the {saved.turn === 3 ? 'left' : 'right'}.
           </p>
-          {flash.usbAvailable || flash.device ? (
+          {flash.usbAvailable ? (
             <SerialPanel
               log={flash.log}
               expected={flash.expected}
@@ -336,12 +328,7 @@ export default function GuessPage() {
               onWatch={flash.watchSerial}
               onRestart={flash.restartScreen}
               onStop={flash.stopSerial}
-              knownUrl={flash.device?.url ?? null}
-              onUseScreen={flash.useScreen}
               usbAvailable={flash.usbAvailable}
-              wifiLog={flash.wifiLog}
-              onWatchWifi={flash.startWifiLog}
-              onStopWifi={flash.stopWifiLog}
             />
           ) : null}
         </div>

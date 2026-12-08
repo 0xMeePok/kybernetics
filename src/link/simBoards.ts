@@ -13,7 +13,7 @@ export const work = mkdtempSync(join(tmpdir(), 'esper-link-sim-'))
 const sim = join(work, 'link_sim')
 const simC3 = join(work, 'link_sim_c3')
 
-type BoardOptions = { rssi?: number; image?: string; c3?: boolean }
+type BoardOptions = { rssi?: number; c3?: boolean }
 
 /** Builds the simulator once, as a DevKit and as a C3 Super Mini: call from beforeAll. */
 export function buildSim() {
@@ -73,7 +73,6 @@ export class Board implements HubPort {
 
   private start(nvs: string) {
     const args = ['--mac', this.mac, '--base', String(this.base), '--rssi', String(this.options.rssi ?? -30), '--nvs', nvs, '--tap', this.tap]
-    if (this.options.image) args.push('--image', this.options.image)
     const child = spawn(this.options.c3 ? simC3 : sim, args)
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', (chunk: string) => {

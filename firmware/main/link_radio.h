@@ -38,9 +38,9 @@ void link_radio_flash(uint16_t colour);
 // held side by side, a few centimetres apart (two DevKits).
 #define LINK_NEAR_RSSI (-45)
 // How many dB weaker this board's antenna sends and hears than a DevKit's
-// (BOARD_ANTENNA_DB). It goes as one byte after the handshake frames (LINK_OFFER,
-// LINK_ACCEPT, LINK_PAIR, LINK_PAIR_ACCEPT); players before 1.22.0 neither send
-// nor read it, so they count as 0.
+// (BOARD_ANTENNA_DB). It goes as one byte after the pairing frames (LINK_PAIR,
+// LINK_PAIR_ACCEPT); players before 1.22.0 neither send nor read it, so they
+// count as 0.
 uint8_t link_radio_antenna_db(void);
 // LINK_NEAR_RSSI for this board and the one that sent `f`, its antenna byte at
 // `at` in the payload: a weak antenna at either end costs strength both ways.

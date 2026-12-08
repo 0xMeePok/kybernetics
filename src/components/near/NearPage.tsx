@@ -286,21 +286,13 @@ export default function NearPage() {
           <FlashPanel
             state={flash.state}
             blocked={null}
-            screenUrl={flash.device?.url ?? null}
-            connect={flash.connect}
-            onConnect={flash.connectScreen}
-            onKeepAddress={flash.keepAddress}
-            onForgetScreen={flash.forgetScreen}
             usbAvailable={flash.usbAvailable}
             board={flash.board}
             onChooseBoard={flash.chooseBoard}
             onStartWifi={flash.startWifi}
             onStartUsb={flash.startUsb}
             onStartLinked={flash.startLinked}
-            onStartScreenPage={flash.startScreenPage}
             onDismiss={flash.dismiss}
-            onSubmitWifi={(ssid, password) => void flash.submitWifi(ssid, password)}
-            onSkipWifi={flash.skipWifi}
             ownWifi={flash.ownWifi}
           />
           <p className="helper near-page__send-note">
@@ -316,12 +308,7 @@ export default function NearPage() {
               onWatch={flash.watchSerial}
               onRestart={flash.restartScreen}
               onStop={flash.stopSerial}
-              knownUrl={flash.device?.url ?? null}
-              onUseScreen={flash.useScreen}
               usbAvailable={flash.usbAvailable}
-              wifiLog={flash.wifiLog}
-              onWatchWifi={flash.startWifiLog}
-              onStopWifi={flash.stopWifiLog}
               hide={ASKED}
             />
           ) : null}

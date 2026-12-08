@@ -23,7 +23,7 @@ In the browser you can:
 - Click **Put it on my screen** (ASH-19). The screen draws the Digital clock itself (`firmware/main/clock_core.c`, previewed pixel for pixel by `src/clock/clockCore.ts`). It has no clock that survives a power cut and never goes online, so it asks the site for the time, which answers from any page while connected over its Wi-Fi or USB; after a power cut it shows dashes until it's told again.
 - On the **Text** page (under show in the dock), make a sign like an LED scroller: text in Plain, Neon or LED looks, nine kinds of lettering, any colour and size, placed and sized by dragging, turned to any angle, still, blinking or scrolling in any direction at the speed you pick, with pictures or a moving GIF behind. The screen can stand upright, sideways or upside down, and each design sets how bright the screen is. Layers always stay on the screen, so none can be lost off an edge. Designs are saved in this browser (IndexedDB) to open and change later, and sent to the screen like pictures.
 
-- On the **Shots** page, a shot counter: a pixel-art drink and the count over a glass of it that sloshes, crashes against a wall on every tip of the screen's tilt switch and splashes. A new count flashes bold. From 3 the screen starts to look groggy, stronger from 6 and the most from 8 (sway, bobbing, double vision, colours splitting, dark edges). Pour beer, tequila (clear), cognac or a blue cocktail, each with its own glass, and stand the screen upright, sideways (a wide glass, drink and count side by side) or upside down. The page plays it as the screen will, sets or resets the count (up to 999), and with the screen connected over its Wi-Fi or USB, changes to the count, drink and way up reach the screen at once and the screen's tips show up on the page.
+- On the **Shots** page, a shot counter: a pixel-art drink and the count over a glass of it that sloshes, crashes against a wall on every tip of the screen (read by its gyro board) and splashes. A new count flashes bold. From 3 the screen starts to look groggy, stronger from 6 and the most from 8 (sway, bobbing, double vision, colours splitting, dark edges). Pour beer, tequila (clear), cognac or a blue cocktail, each with its own glass, and stand the screen upright, sideways (a wide glass, drink and count side by side) or upside down. The page plays it as the screen will, sets or resets the count (up to 999), and with the screen connected over its Wi-Fi or USB, changes to the count, drink and way up reach the screen at once and the screen's tips show up on the page.
 
 ## Shot counter
 
@@ -39,7 +39,7 @@ The preview on the page uses the same sprites and the same timing code as the pl
 
 **Over the screen's own Wi-Fi (the default).** Every screen with player 1.24.0 or newer runs its own Wi-Fi network all the time: `ESPER-` and the end of its MAC, WPA2, with a 12-digit password it makes on its first start. Both are on the card in the box, and a new screen shows them until something is sent to it, with a QR code under them: point the phone's camera at it to join without typing. On the phone, join that network (stay on it when the phone says it has no internet), then tap **Connect** on any page. The site is on https and the screen serves plain http, which a page can't call directly, so the site opens the screen's own page (`http://192.168.4.1/`, `firmware/main/update.html`) in a new tab and asks it with `postMessage` to make each call: send a picture, run a command, read the log. Leave that tab open. The connection carries over between pages (`src/flash/screenWifi.ts`, `src/components/ScreenWifiConnect.tsx`).
 
-Everything that works over USB works this way: pictures, text designs, the clock, Shots, Forehead, Spin the Bottle, Boards and Proximity. The commands and log go over the same lines as USB (`POST /serial`, `GET /log`), so the site's Boards and Proximity code is unchanged.
+Everything that works over USB works this way: pictures, text designs, the clock, Shots, Forehead, Spin the Bottle, Boards and Proximity. The commands and log go over the same lines as USB (`POST /serial`, `GET /log`), so the site's Proximity code is the same over either.
 
 **Updates over Wi-Fi.** The **Update** page downloads the new player while the phone still has internet, then sends it over the screen's Wi-Fi. The screen takes it only when it's signed with the Kybernetics update key (ECDSA P-256; the public half is built into the firmware), is for its board, and isn't older than what it runs. It then restarts on it, and goes back to the old one if the new one crashes. A screen older than 1.24.0 needs one install over USB first.
 
@@ -49,7 +49,7 @@ Everything that works over USB works this way: pictures, text designs, the clock
 
 **Over USB.** On a computer with Chrome or Edge, plug the screen in and click the button; the browser shows its device list once. The site installs the player and the picture with [esptool-js](https://github.com/espressif/esptool-js) (Espressif's own flasher) over Web Serial, restarts the screen, and then shows the screen's Wi-Fi name and password for the card in the box. USB is how a screen gets its first firmware, and how one older than 1.24.0 gets Wi-Fi.
 
-The older home-network mode, where the screen joins your Wi-Fi with [Improv Serial](https://www.improv-wifi.com/serial/) and the site finds it there (`VITE_WIFI` below, `CONFIG_ESPER_WIFI` in the firmware), is still off. It doesn't fit next to the radio link, and the screen's own Wi-Fi replaces it.
+Player 1.26.0 drops two older ways in: the home-network mode, where USB set the screen up on your Wi-Fi with [Improv Serial](https://www.improv-wifi.com/serial/) and the site then found it by name, and the radio hub, where one screen on USB passed pictures to others. The screen's own Wi-Fi and Boards replace both; the radio is now only for Proximity (see [firmware/README.md](firmware/README.md)).
 
 What gets sent is always made for the screen: a baseline JPEG, or a GIF, no bigger than 170×320. A compressed choice is sent exactly as previewed. Anything else (an upload that fits, or the Callout drawn on a canvas) goes through the same compressor at the lightest strength that fits. Nothing is uploaded to a server.
 
@@ -73,7 +73,13 @@ npm run dev
 npm test
 ```
 
-`src/flash/deviceFormat.test.ts` compiles the player's own C code (the GIF decoder, the media header check and Improv Serial) with the computer's C compiler and runs it on exactly what the site produces; `src/text/sceneFormat.test.ts` does the same for text designs, checking the player draws every pixel at every moment as the editor does. `src/flash/wifiUpdate.test.ts` does the same for the screen's Wi-Fi (its card, password, version and signature checks, and its QR code, checked module for module against [uqr](https://github.com/unjs/uqr)), and signs a player with the build's own signing code and checks the signature. They are skipped where there is no `cc` (or, for signing, no Python `cryptography`).
+The tests are in `src/`, next to what they cover, and fall into three kinds:
+
+- **Pages** (`src/*Page.test.tsx`, `src/flash.test.tsx` and the like) render the whole site in happy-dom with a fake USB flasher (`setFlashDriver`) or a fake screen on its own Wi-Fi (`src/flash/fakeScreenWifi.ts`), and click through it as a person would.
+- **The site's own logic** (cropping, compression, uploads, text designs, the send copy) is tested on its own.
+- **The site against the firmware.** Where the site and the player must agree (the media header, text designs, the clock, Shots, Forehead, Spin the Bottle, Proximity, the screen's Wi-Fi), the player's C code is compiled for this computer (`firmware/test/`) and checked against the TypeScript copy, pixel for pixel or byte for byte. `src/near/nearSim.test.ts` goes further: it runs several boards' real radio and Proximity code as separate processes passing frames over localhost (`src/link/simBoards.ts`, `firmware/test/link_sim`). It can fail now and then when the computer is busy; it passes on its own.
+
+`src/flash/deviceFormat.test.ts` compiles the player's own C code (the GIF decoder and the media header check) with the computer's C compiler and runs it on exactly what the site produces; `src/text/sceneFormat.test.ts` does the same for text designs, checking the player draws every pixel at every moment as the editor does. `src/flash/wifiUpdate.test.ts` does the same for the screen's Wi-Fi (its card, password, version and signature checks, and its QR code, checked module for module against [uqr](https://github.com/unjs/uqr)), and signs a player with the build's own signing code and checks the signature. They are skipped where there is no `cc` (or, for signing, no Python `cryptography`).
 
 ## Production build
 
@@ -91,7 +97,6 @@ Flags are Vite env vars, read at build time in `src/features.ts`.
 
 | Flag | Default | What it does |
 | --- | --- | --- |
-| `VITE_WIFI` | off | The older home-network mode: setting up the screen to join your Wi-Fi after a USB send, then sending to it, finding it by name and reading its log there. It has nothing to do with the screen's own Wi-Fi, which is always on and needs no flag. Turn it on together with `CONFIG_ESPER_WIFI=y` in `firmware/sdkconfig.defaults` (then rebuild the firmware); that build leaves out the radio link, so Boards and Proximity stop working. |
 | `VITE_FACTORY_APP` | off | Adds the 640 KB factory app (Wi-Fi + OTA downloader, ASH-33) that holding BOOT goes back to (ASH-32). It uses a different layout (one player slot plus the factory app, 2.43 MB of pictures). |
 
 The factory app itself isn't built yet (ASH-33). With the flag on, the site uses the factory layout, and **Put it on my screen** refuses to install until firmware for that layout is in `public/firmware/`.

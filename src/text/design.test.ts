@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { packMediaImage, readMediaHeader } from '../flash/mediaImage.ts'
-import { olderVersion } from '../flash/wifi.ts'
+import { olderVersion } from '../flash/firmware.ts'
 import { animatedPictureId, designSize, newDesign, newTextLayer, parseDesign, type Design } from './design.ts'
 import { apply, clipFor, isSquare, layerMatrix, moveOnScreen, multiply, orientationMatrix, place } from './geometry.ts'
 import { layerRotation, stepFor, wrapLines, MIN_STEP_MS } from './render.ts'

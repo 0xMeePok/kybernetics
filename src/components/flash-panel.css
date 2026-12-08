@@ -107,56 +107,6 @@
   }
 }
 
-.flash__wifi {
-  display: grid;
-  gap: 12px;
-  padding: 16px;
-  background: var(--color-surface);
-  border: var(--line) solid var(--color-line);
-  border-radius: var(--radius-control);
-  font-size: 14px;
-  line-height: 20px;
-}
-
-.flash__wifi h3 {
-  margin: 0;
-  font-size: 16px;
-  line-height: 24px;
-}
-
-.flash__wifi p {
-  margin: 0;
-}
-
-.flash__done {
-  font-weight: 600;
-  color: var(--color-accent);
-}
-
-.flash__wifi label {
-  display: grid;
-  gap: 4px;
-  font-weight: 600;
-}
-
-.flash__wifi input {
-  min-height: 40px;
-  padding: 0 12px;
-  border: 1px solid var(--color-radio);
-  border-radius: var(--radius-control);
-  font: inherit;
-  font-weight: 400;
-}
-
-.flash__actions {
-  display: flex;
-  gap: var(--space-2);
-}
-
-.flash__actions .button {
-  flex: 1;
-}
-
 .flash__boards {
   display: grid;
   gap: 8px;

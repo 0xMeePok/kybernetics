@@ -45,9 +45,6 @@ export const BOTTLE_TYPE = 'application/x-esper-bottle'
 /** The file type the shot counter travels as inside this site. */
 export const SHOTS_TYPE = 'application/x-esper-shots'
 
-/** Player version that first plays text designs. */
-export const SCENE_PLAYER_VERSION = '1.6.0'
-
 let table: Uint32Array | null = null
 
 /** CRC-32 as used by zlib and PNG. */

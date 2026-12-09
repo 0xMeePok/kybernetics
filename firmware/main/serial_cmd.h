@@ -13,6 +13,8 @@
 //   link ?         whether the radio is up, for Proximity (link.h)
 //   near ...       proximity between paired boards (near.h)
 //   wifi ...       the screen's Wi-Fi (wifi_update.h)
+//   version?       the player's version and board (usb_update.h)
+//   update ...     a signed update, over USB only (usb_update.h)
 // The answers are log lines ("shots: count N", "shots: drink beer, turn 0, place flat").
 #pragma once
 

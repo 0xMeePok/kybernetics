@@ -162,6 +162,23 @@ or a setup hotspot, then finding it by name and sending from its own page. The
 screen's own Wi-Fi and Boards replace it. Older players still put Improv
 packets in their USB log, and the website takes them out.
 
+**Updates over USB with no BOOT button** (player 1.29.0 and newer): some
+boards' USB chips (a 30-pin USB-C DevKit with a CH340, for one) restart the
+ESP32 but never hold GPIO 0 low, so esptool, and the website's "Update over
+USB" with it, only reach the ROM's install mode while BOOT is held. The running
+player takes the update itself instead (`main/usb_update.h`): the website asks
+`version?` (`update: @version VERSION BOARD`), sends `update BOARD SIZE SIG`,
+and on `update: @ready 4096` sends the signed player in frames of up to 4 KB
+(magic `0xA5`, seq and length as u16 LE, the bytes, CRC-32 LE), one at a time,
+each answered `@ack SEQ` or `@nak SEQ` (`main/usb_update_core.h`). It's
+checked and written exactly as `POST /update` is (the same code in
+`wifi_update.c`): signed, for this board, the player, not older; then
+`wifi: @updated VERSION` and a restart. At 115200 baud (about 11 KB a second)
+that should take a little over a minute; not timed on a board yet.
+A player that doesn't answer `version?` (older ones, or a blank board) gets
+esptool-js as before, and the bootloader and partition table only ever go on
+that way, so a first install still needs install mode.
+
 ## Wiring
 
 Wire with the USB cable unplugged. The screen runs on **3.3 V only**: never
@@ -272,7 +289,8 @@ while the current one keeps running. With rollback on
 (`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`), a new version that crashes before it
 has started goes back to the one before. A USB install always writes slot
 `ota_0` and resets `otadata`. An update over Wi-Fi goes into the spare slot, and only when it's signed with the Kybernetics
-update key and isn't older than the version running.
+update key and isn't older than the version running. So does an update over
+USB through the running player (below).
 
 To fit Wi-Fi updates in the 896 KB slot (which can't grow: boards updated
 without a cable keep their partition table), `sdkconfig.defaults` leaves out
@@ -314,7 +332,9 @@ main/
 ├── near_core.c      Proximity's distances and its radar screen (plain C, tested on a computer)
 ├── near_screen.c    the radar screen on the board
 ├── usb_port.c       the USB serial port: UART0 through the DevKit's USB chip, or the C3's own USB
-├── serial_cmd.c     "shots N", "shots drink N", "shots turn N", "shots place N", "shots?", "bottle spin|truth|dare", "imu ?" and "time MS OFFSET" from the website over USB
+├── serial_cmd.c     "shots N", "shots drink N", "shots turn N", "shots place N", "shots?", "bottle spin|truth|dare", "imu ?", "time MS OFFSET", "version?" and "update ..." from the website over USB
+├── usb_update.c     updates over the USB cable through the running player, with no BOOT button
+├── usb_update_core.c their frames: reading, CRC and order (plain C, tested on a computer)
 ├── gif_decoder.c    streaming GIF decoder (plain C, tested on a computer)
 ├── wifi_update.c    the screen's own Wi-Fi, always on: GET /, /info, /log, POST /serial, /media, /update (signed), /network
 ├── wifi_update_core.c a new screen's Wi-Fi card and its QR code, password, version and signature checks, form reading (plain C, tested on a computer)
@@ -437,9 +457,10 @@ bootloader lines are still only on USB.
 ## Tests
 
 `npm test` at the top of the repo compiles `gif_decoder.c`, `media_format.c`,
-`scene_format.c`, `shots_core.c`, `link_core.c` and `wifi_update_core.c` with
-your computer's C compiler (`test/host.c`, `test/scene_host.c`,
-`test/shots_host.c`, `test/link_host.c`, `test/wifi_update_host.c`) and runs
+`scene_format.c`, `shots_core.c`, `link_core.c`, `wifi_update_core.c` and
+`usb_update_core.c` with your computer's C compiler (`test/host.c`,
+`test/scene_host.c`, `test/shots_host.c`, `test/link_host.c`,
+`test/wifi_update_host.c`, `test/usb_update_host.c`) and runs
 them on exactly what the website produces. `test/link_sim` runs several
 boards' real radio and Proximity code as separate processes.
 

@@ -115,6 +115,10 @@ def main():
             "sha256": hashlib.sha256(data).hexdigest(),
         }
         if part["offset"] == player_at:
+            # Screens compare this version before taking an update: it has to be the player's own.
+            stamped = data[0x30:0x50].split(b"\0")[0].decode(errors="replace")
+            if stamped != firmware_version():
+                sys.exit(f"The player says it's version {stamped!r}, not {firmware_version()}: build it again")
             part["signature"] = sign(key, data)
         parts.append(part)
     if not any("signature" in part for part in parts):

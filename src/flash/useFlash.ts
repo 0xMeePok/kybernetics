@@ -9,6 +9,8 @@ import { packMediaImage, readMediaHeader } from './mediaImage.ts'
 import { readOnScreen, reconcileOnScreen, saveOnScreen, type OnScreen } from './onScreen.ts'
 import { LineBuffer, MAX_LOG_LINES, reportedPicture, type Expected, type LogLine } from './serialLog.ts'
 import { choosePort, hasWebSerial, UsbLink, writeOverUsb, type LinkOptions } from './usb.ts'
+import { updateOverUsbLink } from './usbUpdate.ts'
+import { loadPlayer } from './wifiUpdate.ts'
 import { currentScreenWifi, onSharedNetwork, parseOwnWifi, useScreenWifi, type OwnWifi, type ScreenWifi } from './screenWifi.ts'
 import { hubReady, type HubPort } from '../link/hub.ts'
 import { networkScreensNow, updateLinkedBoard, type NetworkScreen } from '../link/linked.ts'
@@ -41,8 +43,12 @@ export type FlashDriver = {
     options: LinkOptions,
   ) => Promise<Pick<UsbLink, 'restart' | 'close' | 'sendLine'> & Partial<Pick<UsbLink, 'sendBytes'>>>
   prepareDeviceAsset: typeof prepareDeviceAsset
+  /** The signed player alone, for an update through the running player over USB; left out, the real one. */
+  loadPlayer?: typeof loadPlayer
   /** Scales the wait for a board to start after its port opens (tests make it short). */
   hubWaitScale?: number
+  /** How long the running player gets to say its version before an update over USB uses esptool-js. */
+  usbAskMs?: number
 }
 
 export const browserDriver: FlashDriver = {
@@ -52,6 +58,7 @@ export const browserDriver: FlashDriver = {
   writeOverUsb,
   openUsb: (port, options) => UsbLink.open(port, options),
   prepareDeviceAsset,
+  loadPlayer,
 }
 
 let activeDriver = browserDriver
@@ -290,9 +297,11 @@ export function useFlash({ screen, budget, source, identity, brightness }: Optio
 
   /**
    * Just the firmware, over USB: what the screen shows stays. Uses the board connected already, or
-   * opens a device list (so it runs straight from a click). `forBoard` is the board when the page
-   * knows it for sure (the board said so); otherwise the one picked. False when no board was picked;
-   * throws what went wrong otherwise.
+   * opens a device list (so it runs straight from a click). A player that takes updates over USB
+   * (usbUpdate.ts) gets it through itself, with no BOOT button, for the board it says it is;
+   * otherwise esptool-js installs it for `forBoard`, the board when the page knows it for sure (the
+   * board said so), or else the one picked. False when no board was picked; throws what went wrong
+   * otherwise.
    */
   async function updateOverUsb(onProgress: (fraction: number) => void, forBoard?: BoardId | null): Promise<boolean> {
     const driver = activeDriver
@@ -304,18 +313,44 @@ export function useFlash({ screen, budget, source, identity, brightness }: Optio
     try {
       const port = linkPort.current ?? (await driver.choosePort())
       if (!port) return false
-      await closeLink()
       setLog([])
-      const firmware = await driver.loadFirmware(target)
-      const esptool = new LineBuffer()
-      await driver.writeOverUsb(
-        port,
-        { chipFamily: firmware.chipFamily, parts: firmware.parts },
+      // Ask the player running on it first, over the link that's open already or a new one that
+      // leaves it running. If it can't be opened, esptool-js says why.
+      let open = link.current && linkPort.current === port ? link.current : null
+      if (!open) {
+        await closeLink()
+        open = await openLink(driver, port, false).catch(() => null)
+      }
+      const sendBytes = open?.sendBytes?.bind(open)
+      await updateOverUsbLink({
+        link: open
+          ? {
+              sendLine: (text) => open.sendLine(text),
+              ...(sendBytes ? { sendBytes } : {}),
+              onLine: (listener) => {
+                lineListeners.current.add(listener)
+                return () => lineListeners.current.delete(listener)
+              },
+            }
+          : null,
+        loadPlayer: driver.loadPlayer ?? loadPlayer,
+        askMs: driver.usbAskMs,
         onProgress,
-        (text) => addLog('esptool', esptool.push(text)),
-      )
-      // Restarts it on the new firmware and keeps its log coming.
-      await openLink(driver, port, true)
+        esptool: async () => {
+          await closeLink()
+          const firmware = await driver.loadFirmware(target)
+          const esptool = new LineBuffer()
+          await driver.writeOverUsb(
+            port,
+            { chipFamily: firmware.chipFamily, parts: firmware.parts },
+            onProgress,
+            (text) => addLog('esptool', esptool.push(text)),
+          )
+          // Restarts it on the new firmware and keeps its log coming.
+          await openLink(driver, port, true)
+        },
+      })
+      // Through the player, it restarts by itself, and the open link keeps its log coming.
       return true
     } finally {
       running.current = false

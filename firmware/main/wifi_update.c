@@ -491,9 +491,10 @@ static esp_err_t serial(httpd_req_t *req)
     return reply(req, "200 OK", true, "");
 }
 
-// Takes a whole upload in pieces: `piece` gets each, and false from it stops.
+// Takes a whole upload in pieces: `piece` gets each, and an error from it stops. With `bar`, the
+// bar moves along as it comes (an update's pieces move it themselves).
 static esp_err_t receive(httpd_req_t *req, uint32_t total, esp_err_t (*piece)(const uint8_t *, size_t, void *),
-                         void *ctx)
+                         void *ctx, bool bar)
 {
     uint8_t *buf = malloc(BODY_MAX);
     if (!buf) {
@@ -512,7 +513,7 @@ static esp_err_t receive(httpd_req_t *req, uint32_t total, esp_err_t (*piece)(co
         }
         err = piece(buf, (size_t)n, ctx);
         got += (uint32_t)n;
-        if (got - drawn >= total / 25 || got == total) {
+        if (bar && (got - drawn >= total / 25 || got == total)) {
             draw_bar(got, total);
             drawn = got;
         }
@@ -540,7 +541,7 @@ static esp_err_t media(httpd_req_t *req)
     screen_fill(WU_BLACK);
     esp_err_t err = media_write_begin(total);
     if (err == ESP_OK) {
-        err = receive(req, total, media_piece, NULL);
+        err = receive(req, total, media_piece, NULL, true);
     }
     if (err == ESP_OK) {
         err = media_write_end();
@@ -560,27 +561,18 @@ static esp_err_t media(httpd_req_t *req)
     return reply(req, "200 OK", true, "Saved");
 }
 
+// ---- Updates, whichever way they come: POST /update, or the USB cable (usb_update.c) ----
+
 typedef struct {
+    const esp_partition_t *part;
     esp_ota_handle_t ota;
     psa_hash_operation_t hash;
-    uint32_t got, total;
+    uint8_t sig[SIG_LEN];
+    uint32_t got, total, drawn;
     int percent;
 } update_t;
 
-static esp_err_t update_piece(const uint8_t *data, size_t n, void *ctx)
-{
-    update_t *u = ctx;
-    u->got += (uint32_t)n;
-    int percent = (int)((uint64_t)u->got * 100 / u->total);
-    if (percent / 10 != u->percent / 10) {
-        ESP_LOGI(TAG, "@progress %d", percent);
-    }
-    u->percent = percent;
-    if (psa_hash_update(&u->hash, data, n) != PSA_SUCCESS) {
-        return ESP_FAIL;
-    }
-    return esp_ota_write(u->ota, data, n);
-}
+static update_t s_update; // one at a time: s_busy says whether one is arriving
 
 // True when `hash` was signed with the Kybernetics update key.
 static bool signed_by_us(const uint8_t hash[32], const uint8_t sig[SIG_LEN])
@@ -599,85 +591,121 @@ static bool signed_by_us(const uint8_t hash[32], const uint8_t sig[SIG_LEN])
     return ok;
 }
 
-static esp_err_t refused(httpd_req_t *req, const char *status, const char *message, const char *why)
+// Gives up on an update that was under way: says why, and the picture comes back.
+static const char *given_up(const char *why)
 {
     ESP_LOGW(TAG, "@failed %s", why);
     s_busy = false;
     media_redraw(); // the picture again
-    return reply(req, status, false, message);
+    return why;
 }
 
-static esp_err_t update(httpd_req_t *req)
+const char *wifi_update_begin(const char *board, const char *sig_hex, uint32_t total)
 {
-    char query[200], board[24] = "", sig_hex[2 * SIG_LEN + 1] = "";
-    uint8_t sig[SIG_LEN];
-    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
-        httpd_query_key_value(query, "board", board, sizeof(board));
-        httpd_query_key_value(query, "sig", sig_hex, sizeof(sig_hex));
-    }
     // Firmware for another board's wiring would leave this one's screen dark.
-    if (board[0] && strcmp(board, BOARD_ID) != 0) {
+    if (board && board[0] && strcmp(board, BOARD_ID) != 0) {
         ESP_LOGW(TAG, "@failed other-board %s", board);
-        return reply(req, "409 Conflict", false, "That update is for a different board.");
+        return "other-board";
     }
-    if (!wu_hex_bytes(sig_hex, sig, SIG_LEN)) {
+    uint8_t sig[SIG_LEN];
+    if (!sig_hex || !wu_hex_bytes(sig_hex, sig, SIG_LEN)) {
         ESP_LOGW(TAG, "@failed unsigned");
-        return reply(req, "403 Forbidden", false, "That update isn't signed by Kybernetics.");
+        return "unsigned";
     }
     const esp_partition_t *part = esp_ota_get_next_update_partition(NULL);
     if (!part) {
-        return reply(req, "500 Internal Server Error", false, "This screen has no room for an update.");
+        ESP_LOGW(TAG, "@failed no-room");
+        return "no-room";
     }
-    update_t u = {.hash = PSA_HASH_OPERATION_INIT, .total = req->content_len, .percent = -1};
-    if (u.total < 4096 || u.total > part->size) {
-        return reply(req, "413 Content Too Large", false, "That isn't an update for this screen.");
+    if (total < 4096 || total > part->size) {
+        ESP_LOGW(TAG, "@failed size");
+        return "size";
     }
     if (s_busy) {
-        return reply(req, "409 Conflict", false, "Something else is arriving. Try again in a moment.");
+        ESP_LOGW(TAG, "@failed busy");
+        return "busy";
     }
     s_busy = true;
-    ESP_LOGI(TAG, "update arriving: %lu bytes", (unsigned long)u.total);
+    s_update = (update_t){.part = part, .hash = PSA_HASH_OPERATION_INIT, .total = total, .percent = -1};
+    memcpy(s_update.sig, sig, SIG_LEN);
+    ESP_LOGI(TAG, "update arriving: %lu bytes", (unsigned long)total);
     media_lock();
     screen_fill(WU_BLACK);
     draw_text("UPDATING", 120, 3, WU_WHITE);
     draw_text("KEEP IT ON", 250, 2, WU_GREY);
     media_unlock();
-
-    esp_err_t err = psa_hash_setup(&u.hash, PSA_ALG_SHA_256) == PSA_SUCCESS ? ESP_OK : ESP_FAIL;
-    if (err == ESP_OK) {
-        err = esp_ota_begin(part, OTA_WITH_SEQUENTIAL_WRITES, &u.ota);
+    // Updates can come over USB on a screen whose Wi-Fi didn't start: get the checks ready here too.
+    if (psa_crypto_init() != PSA_SUCCESS || psa_hash_setup(&s_update.hash, PSA_ALG_SHA_256) != PSA_SUCCESS) {
+        return given_up("flash");
     }
-    if (err == ESP_OK) {
-        media_lock();
-        err = receive(req, u.total, update_piece, &u);
-        media_unlock();
+    if (esp_ota_begin(part, OTA_WITH_SEQUENTIAL_WRITES, &s_update.ota) != ESP_OK) {
+        psa_hash_abort(&s_update.hash);
+        return given_up("flash");
+    }
+    return NULL;
+}
+
+esp_err_t wifi_update_write(const uint8_t *data, size_t n)
+{
+    update_t *u = &s_update;
+    if (n > u->total - u->got) {
+        return ESP_ERR_INVALID_SIZE; // more than it said it would be
+    }
+    u->got += (uint32_t)n;
+    int percent = (int)((uint64_t)u->got * 100 / u->total);
+    if (percent / 10 != u->percent / 10) {
+        ESP_LOGI(TAG, "@progress %d", percent);
+    }
+    u->percent = percent;
+    if (u->got - u->drawn >= u->total / 25 || u->got == u->total) {
+        draw_bar(u->got, u->total);
+        u->drawn = u->got;
+    }
+    if (psa_hash_update(&u->hash, data, n) != PSA_SUCCESS) {
+        return ESP_FAIL;
+    }
+    return esp_ota_write(u->ota, data, n);
+}
+
+void wifi_update_abort(const char *why)
+{
+    psa_hash_abort(&s_update.hash);
+    if (s_update.ota) {
+        esp_ota_abort(s_update.ota);
+    }
+    s_update.ota = 0;
+    given_up(why);
+}
+
+const char *wifi_update_end(void)
+{
+    update_t *u = &s_update;
+    if (u->got != u->total) {
+        wifi_update_abort("lost");
+        return "lost";
     }
     uint8_t hash[32];
     size_t hash_len = 0;
-    bool hashed = psa_hash_finish(&u.hash, hash, sizeof(hash), &hash_len) == PSA_SUCCESS && hash_len == 32;
-    if (err != ESP_OK) {
-        if (u.ota) {
-            esp_ota_abort(u.ota);
-        }
-        return refused(req, "400 Bad Request", "The update didn't all arrive. Try again.", "lost");
+    bool hashed = psa_hash_finish(&u->hash, hash, sizeof(hash), &hash_len) == PSA_SUCCESS && hash_len == 32;
+    esp_err_t ended = esp_ota_end(u->ota);
+    u->ota = 0;
+    if (ended != ESP_OK) {
+        return given_up("damaged");
     }
-    if (esp_ota_end(u.ota) != ESP_OK) {
-        return refused(req, "400 Bad Request", "The update arrived damaged. Try again.", "damaged");
-    }
-    if (!hashed || !signed_by_us(hash, sig)) {
-        return refused(req, "403 Forbidden", "That update isn't signed by Kybernetics.", "unsigned");
+    if (!hashed || !signed_by_us(hash, u->sig)) {
+        return given_up("unsigned");
     }
     // Only the player: another program would lose the pictures and the way back here.
     esp_app_desc_t desc;
-    if (esp_ota_get_partition_description(part, &desc) != ESP_OK ||
+    if (esp_ota_get_partition_description(u->part, &desc) != ESP_OK ||
         strcmp(desc.project_name, esp_app_get_description()->project_name) != 0) {
-        return refused(req, "400 Bad Request", "That isn't Kybernetics firmware.", "not-ours");
+        return given_up("not-ours");
     }
     if (wu_version_older(desc.version, ESPER_FIRMWARE_VERSION)) {
-        return refused(req, "409 Conflict", "Your screen has a newer version already.", "older");
+        return given_up("older");
     }
-    if (esp_ota_set_boot_partition(part) != ESP_OK) {
-        return refused(req, "500 Internal Server Error", "The screen couldn't keep the update.", "flash");
+    if (esp_ota_set_boot_partition(u->part) != ESP_OK) {
+        return given_up("flash");
     }
     ESP_LOGI(TAG, "@updated %s", desc.version);
     media_lock();
@@ -685,6 +713,61 @@ static esp_err_t update(httpd_req_t *req)
     draw_text("UPDATED", 120, 3, WU_WHITE);
     draw_text("RESTARTING", 170, 2, WU_GREY);
     media_unlock();
+    return NULL; // s_busy stays: nothing else arrives before the restart
+}
+
+static esp_err_t update_piece(const uint8_t *data, size_t n, void *ctx)
+{
+    return wifi_update_write(data, n);
+}
+
+// What the website is told when an update isn't taken.
+static esp_err_t update_refused(httpd_req_t *req, const char *why)
+{
+    static const struct {
+        const char *why, *status, *message;
+    } answers[] = {
+        {"other-board", "409 Conflict", "That update is for a different board."},
+        {"unsigned", "403 Forbidden", "That update isn't signed by Kybernetics."},
+        {"no-room", "500 Internal Server Error", "This screen has no room for an update."},
+        {"size", "413 Content Too Large", "That isn't an update for this screen."},
+        {"busy", "409 Conflict", "Something else is arriving. Try again in a moment."},
+        {"lost", "400 Bad Request", "The update didn't all arrive. Try again."},
+        {"damaged", "400 Bad Request", "The update arrived damaged. Try again."},
+        {"not-ours", "400 Bad Request", "That isn't Kybernetics firmware."},
+        {"older", "409 Conflict", "Your screen has a newer version already."},
+    };
+    for (size_t i = 0; i < sizeof(answers) / sizeof(answers[0]); i++) {
+        if (strcmp(why, answers[i].why) == 0) {
+            return reply(req, answers[i].status, false, answers[i].message);
+        }
+    }
+    return reply(req, "500 Internal Server Error", false, "The screen couldn't keep the update.");
+}
+
+static esp_err_t update(httpd_req_t *req)
+{
+    char query[200], board[24] = "", sig_hex[2 * SIG_LEN + 1] = "";
+    if (httpd_req_get_url_query_str(req, query, sizeof(query)) == ESP_OK) {
+        httpd_query_key_value(query, "board", board, sizeof(board));
+        httpd_query_key_value(query, "sig", sig_hex, sizeof(sig_hex));
+    }
+    uint32_t total = req->content_len;
+    const char *why = wifi_update_begin(board, sig_hex, total);
+    if (why) {
+        return update_refused(req, why);
+    }
+    media_lock();
+    esp_err_t err = receive(req, total, update_piece, NULL, false);
+    media_unlock();
+    if (err != ESP_OK) {
+        wifi_update_abort("lost");
+        return update_refused(req, "lost");
+    }
+    why = wifi_update_end();
+    if (why) {
+        return update_refused(req, why);
+    }
     s_restart = true; // once this answer is home
     return reply(req, "200 OK", true, "Updated. Your screen is restarting.");
 }

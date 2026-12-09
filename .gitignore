@@ -28,3 +28,7 @@ firmware/build*/
 firmware/sdkconfig
 firmware/sdkconfig.old
 firmware/managed_components/
+
+# The update signing key (a test key for development): never commit it.
+.keys/
+*.pem

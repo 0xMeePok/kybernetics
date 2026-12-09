@@ -41,10 +41,12 @@
 //   @heard a screen at ADDRESS   a screen on the network said hello for the first time
 //   @progress PERCENT   an update arriving
 //   @updated VERSION    it checked out: restarting on it
-//   @failed WHY         it didn't (lost, damaged, not-ours, unsigned, older, other-board)
+//   @failed WHY         it didn't (lost, damaged, not-ours, unsigned, older, other-board, size, busy, no-room, flash)
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 #include "esp_err.h"
 
 // Names the screen's own Wi-Fi and reads its password and saved network, and
@@ -62,3 +64,26 @@ void wifi_update_draw_join(void);
 
 // A "wifi ..." line. `usb`: it came over the cable, so the password may be told.
 void wifi_update_serial_line(const char *line, bool usb);
+
+// ---- Updates, whichever way they come: POST /update, or the USB cable (usb_update.h) ----
+// Each says why it stopped as one word (logged as "@failed WHY" too): other-board,
+// unsigned, no-room, size, busy, lost, damaged, not-ours, older or flash.
+
+// Checks an update of `total` bytes is for this board (`board`, or any when
+// empty), comes with a signature (`sig_hex`, r then s), and fits, and gets the
+// spare slot ready for it with "UPDATING" on the screen. NULL when it's ready
+// for the pieces; otherwise why not.
+const char *wifi_update_begin(const char *board, const char *sig_hex, uint32_t total);
+
+// The next piece, in order: written to the spare slot as it comes, moving the
+// bar along and logging "@progress PERCENT".
+esp_err_t wifi_update_write(const uint8_t *data, size_t len);
+
+// Once it has all arrived: checks it's signed with the Kybernetics update key,
+// is the player, and isn't older than the one running, and starts it next
+// time ("@updated VERSION"; restarting is up to the caller). NULL when it
+// did; otherwise why not, and the picture is back.
+const char *wifi_update_end(void);
+
+// Gives up part way (`why`), and the picture comes back.
+void wifi_update_abort(const char *why);

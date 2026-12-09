@@ -6,7 +6,7 @@ set(pages "")
 # The screen's own Wi-Fi (ESPER_WIFI_UPDATE): the page the website talks
 # through, for pictures, commands and signed updates.
 if(CONFIG_ESPER_WIFI_UPDATE)
-    list(APPEND srcs "wifi_update.c" "wifi_update_core.c" "logbuf.c")
+    list(APPEND srcs "wifi_update.c" "wifi_update_core.c" "logbuf.c" "usb_update.c" "usb_update_core.c")
     list(APPEND pages "update.html")
 endif()
 

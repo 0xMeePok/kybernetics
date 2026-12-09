@@ -18,6 +18,7 @@
 #include "near.h"
 #endif
 #if CONFIG_ESPER_WIFI_UPDATE
+#include "usb_update.h"
 #include "wifi_update.h"
 #endif
 
@@ -37,6 +38,9 @@ static feeder_t s_wifi;
 #endif
 static SemaphoreHandle_t s_lock; // one command at a time, whichever way it came
 static bool s_from_usb;          // the command running now came over USB
+#if CONFIG_ESPER_WIFI_UPDATE
+static bool s_update_next;       // an update was taken over USB: its frames come next
+#endif
 
 static void run(const char *line)
 {
@@ -52,6 +56,19 @@ static void run(const char *line)
 #if CONFIG_ESPER_WIFI_UPDATE
     if (strncmp(line, "wifi", 4) == 0 && (line[4] == ' ' || line[4] == '?' || line[4] == '\0')) {
         wifi_update_serial_line(line, s_from_usb);
+        return;
+    }
+    if (strcmp(line, "version?") == 0) {
+        usb_update_say_version();
+        return;
+    }
+    if (strncmp(line, "update ", 7) == 0) {
+        // Over Wi-Fi, updates come by POST /update.
+        if (!s_from_usb) {
+            ESP_LOGW("update", "@failed usb-only");
+        } else if (usb_update_line(line)) {
+            s_update_next = true;
+        }
         return;
     }
 #endif
@@ -154,6 +171,14 @@ static void listen(void *arg)
         if (n > 0) {
             feed(&s_usb, buf, (size_t)n);
         }
+#if CONFIG_ESPER_WIFI_UPDATE
+        if (s_update_next) {
+            // Its frames come straight off the port from here; commands over Wi-Fi still work.
+            s_update_next = false;
+            s_usb.len = 0;
+            usb_update_receive();
+        }
+#endif
     }
 }
 
@@ -162,7 +187,7 @@ esp_err_t serial_cmd_start(void)
     s_lock = xSemaphoreCreateMutex();
     ESP_RETURN_ON_FALSE(s_lock, ESP_ERR_NO_MEM, TAG, "no memory");
     ESP_RETURN_ON_ERROR(usb_port_start(4096), TAG, "usb");
-    ESP_RETURN_ON_FALSE(xTaskCreate(listen, "commands", 4096, NULL, 5, NULL) == pdPASS, ESP_ERR_NO_MEM, TAG,
+    ESP_RETURN_ON_FALSE(xTaskCreate(listen, "commands", 6144, NULL, 5, NULL) == pdPASS, ESP_ERR_NO_MEM, TAG,
                         "no task");
     return ESP_OK;
 }

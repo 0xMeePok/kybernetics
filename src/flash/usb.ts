@@ -13,7 +13,7 @@ export const USB_FILTERS: SerialPortFilter[] = [
 const FLASH_BAUD = 460800
 const BAUD = 115200
 
-export type UsbProblem = 'busy' | 'no-response' | 'stalled' | 'wrong-chip' | 'unplugged' | 'verify-failed'
+export type UsbProblem = 'busy' | 'no-response' | 'needs-boot' | 'stalled' | 'wrong-chip' | 'unplugged' | 'verify-failed'
 
 export class UsbError extends Error {
   readonly problem: UsbProblem
@@ -125,6 +125,10 @@ async function flash(
       const text = describe(error)
       if (/open|NetworkError|InvalidState|busy/i.test(text)) throw new UsbError('busy', text)
       if (/disconnect|lost|NotFoundError/i.test(text)) throw new UsbError('unplugged', text)
+      // It restarted and printed its boot line, but not in install (download) mode: the board's
+      // auto-reset circuit didn't hold BOOT (GPIO 0) low. Some boards' never does; then only the
+      // BOOT button gets it there.
+      if (/Wrong boot mode/i.test(text)) throw new UsbError('needs-boot', text)
       throw new UsbError('no-response', text)
     }
     if (chipName(loader.chip.CHIP_NAME) !== chipName(firmware.chipFamily)) {

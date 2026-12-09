@@ -94,7 +94,13 @@ def esptool(command: str, *args: str, port: str, capture: bool = False) -> str:
     if result.returncode != 0:
         if capture:
             print(result.stdout + result.stderr, file=sys.stderr)
-        fail("esptool stopped: see above. Unplug the screen, plug it back in and try again.")
+        # "Wrong boot mode": the board restarted but its auto-reset didn't hold BOOT (GPIO 0)
+        # low, as on some 30-pin USB-C DevKits. Only the BOOT button gets those into install mode.
+        fail(
+            "esptool stopped: see above. Unplug the screen, plug it back in and try again. If it said"
+            " \"Wrong boot mode\", hold the BOOT button on the board while it connects, and let go"
+            " once it's writing."
+        )
     return result.stdout if capture else ""
 
 

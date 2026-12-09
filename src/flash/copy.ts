@@ -50,6 +50,7 @@ export type FlashProblem =
   | 'too-big'
   | 'busy'
   | 'no-response'
+  | 'needs-boot'
   | 'stalled'
   | 'wrong-chip'
   | 'unplugged'
@@ -72,6 +73,8 @@ const MESSAGES: Record<FlashProblem, string> = {
     "Your screen stopped answering part way through, so nothing changed. Close any other tab or app using the screen's USB, unplug it, plug it back in, and try again.",
   'no-response':
     "Your screen didn't answer. Unplug it, plug it back in, and try again. If that doesn't work, hold the BOOT button on the board while you click.",
+  'needs-boot':
+    "Your screen restarted, but its board didn't switch into install mode by itself (some boards can't). Press and hold the BOOT button on the board, click again, and let go once the percentage starts.",
   'wrong-chip': "That device isn't a Kybernetics screen. Pick your screen's board in the list.",
   unplugged: 'The screen was unplugged. Plug it back in and try again.',
   'verify-failed':

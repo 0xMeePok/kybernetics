@@ -65,7 +65,7 @@ To put a screen back the way it came, plug it in over USB and run:
 npm run reset-screen
 ```
 
-It finds the screen's port, reads its board from its start-up log, says what will be erased and asks first. Then it erases the whole flash and writes the player from `public/firmware/esper-1.9/<board>/`. The screen loses its picture or playlist, the network it was put on, paired boards, shot counts and its own Wi-Fi password, and starts on its join card with a new password. Close any tab or serial monitor using the screen first. It needs esptool (`pip install esptool`). `--port`, `--board` (for a blank DevKit, whose board can't be read) and `--yes` (don't ask) are there when needed.
+It finds the screen's port, reads its board from its start-up log, says what will be erased and asks first. Then it erases the whole flash and writes the player from `public/firmware/esper-1.9/<board>/`. The screen loses its picture or playlist, the network it was put on, paired boards, shot counts and its own Wi-Fi password, and starts on its join card with a new password. Close any tab or serial monitor using the screen first. Some boards (a 30-pin USB-C DevKit, for one) restart but don't switch into install mode by themselves, so esptool says "Wrong boot mode": hold the board's BOOT button while it connects, as with an install from the site. It needs esptool (`pip install esptool`). `--port`, `--board` (for a blank DevKit, whose board can't be read) and `--yes` (don't ask) are there when needed.
 
 ## Install
 

@@ -7,8 +7,11 @@
 // (wifi_update.h), or over USB. The radio between boards (ESPER_LINK, link.h)
 // is for Proximity (near.h).
 //
-// Before anything has been sent, or if what's stored is damaged, the screen
-// shows a colour test card, with its own Wi-Fi's name and password on it.
+// Every start-up shows the join card first for JOIN_CARD_MS: a colour test card
+// with the screen's own Wi-Fi name, password and QR code, so a phone can always
+// find the screen again by switching it off and on. Then what was sent shows;
+// before anything has been sent, or if what's stored is damaged, the join card
+// stays.
 // With several pictures stored one after another (a playlist, see
 // media_format.h), each shows for PLAYLIST_MS, then the next.
 
@@ -37,6 +40,7 @@ static const char *TAG = "esper";
 
 #define POLL_MS 20         // how often new pictures are checked
 #define PLAYLIST_MS 15000  // each picture of a playlist shows this long, then the next
+#define JOIN_CARD_MS 3000  // every start-up shows the join card this long first
 
 // Waits until `due` (a tick count), or a new picture arrives. Never sleeps
 // past `due`, so animation frames start on time.
@@ -124,14 +128,17 @@ void app_main(void)
     }
 #endif
 
-    uint32_t hold;
+#if CONFIG_ESPER_WIFI_UPDATE
+    // The join card first, every start-up: the backlight comes on with it.
     media_lock();
-    bool picture = show_stored(&hold);
+    test_card_draw();
+    wifi_update_draw_join();
+    screen_brightness(100);
     media_unlock();
     screen_backlight(true);
-    ESP_LOGI(TAG, "backlight on: showing %s", picture ? "the picture" : "the test card");
-
-#if !CONFIG_ESPER_WIFI_UPDATE
+    TickType_t join_until = xTaskGetTickCount() + pdMS_TO_TICKS(JOIN_CARD_MS);
+    ESP_LOGI(TAG, "showing the join card for %d ms", JOIN_CARD_MS);
+#else
     ESP_LOGI(TAG, "no Wi-Fi in this build: send pictures over USB");
 #endif
 #if CONFIG_ESPER_LINK
@@ -142,8 +149,18 @@ void app_main(void)
     }
 #endif
 #if CONFIG_ESPER_WIFI_UPDATE
+    // Phones can join while the card shows; a picture sent meanwhile ends it early.
     wifi_update_start();
+    wait_until(join_until);
 #endif
+
+    uint32_t hold;
+    media_lock();
+    media_take_changed(); // whatever arrived during the join card is drawn now
+    bool picture = show_stored(&hold);
+    media_unlock();
+    screen_backlight(true);
+    ESP_LOGI(TAG, "backlight on: showing %s", picture ? "the picture" : "the test card");
 
     // Got this far, so this version works: keep it. With rollback on, a new
     // version that crashes before here goes back to the one before.

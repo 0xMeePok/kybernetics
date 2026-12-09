@@ -57,6 +57,16 @@ What gets sent is always made for the screen: a baseline JPEG, or a GIF, no bigg
 
 The firmware the site installs lives in `public/firmware/esper-1.9/<board>/`, one build per board (38-pin and 30-pin DevKit, and the C3 Super Mini), each with an ESP Web Tools-style manifest the site checks every download against. The site asks which board the screen is wired to before the first USB install, and shows the screen's serial output live, with what it reports about the picture. Rebuild it with `firmware/tools/build_web.sh` after changing the firmware; the build signs each player with your update key, which you make once with `firmware/tools/make_update_key.sh` and never commit or share. See [firmware/README.md](firmware/README.md).
 
+## Reset a screen
+
+To put a screen back the way it came, plug it in over USB and run:
+
+```bash
+npm run reset-screen
+```
+
+It finds the screen's port, reads its board from its start-up log, says what will be erased and asks first. Then it erases the whole flash and writes the player from `public/firmware/esper-1.9/<board>/`. The screen loses its picture or playlist, the network it was put on, paired boards, shot counts and its own Wi-Fi password, and starts on its join card with a new password. Close any tab or serial monitor using the screen first. It needs esptool (`pip install esptool`). `--port`, `--board` (for a blank DevKit, whose board can't be read) and `--yes` (don't ask) are there when needed.
+
 ## Install
 
 ```bash

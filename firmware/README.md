@@ -25,7 +25,8 @@ screen always runs an access point, `ESPER-XXXXXX` (the end of its MAC), WPA2
 with a 12-digit password it makes once and keeps in NVS (namespace `wifiup`),
 on the radio link's channel so the link keeps working. The password is printed
 on the card in the box: `wifi?` over USB answers `wifi: @own NAME PASSWORD`,
-and a new screen shows both on its test card until something is sent to it,
+and the screen shows both on its join card (the test card) for 3 s at every
+start-up (from player 1.28.0), and for good until something is sent to it,
 with a QR code under them (`WIFI:T:WPA;S:NAME;P:PASSWORD;;`, version 3-L,
 4 pixels a module) that a phone's camera joins it with.
 The phone joins it and the website opens the screen's own page,
@@ -143,8 +144,12 @@ room, since memory is much quicker to read than flash; a GIF background always
 is (about 108 KB). A design can also dim the screen: the backlight pin is
 driven with PWM (10 kHz), and pictures and the test card go back to full.
 
-Before anything has been sent, or if what's stored is damaged, the screen shows
-a colour test card. If several pictures are stored one after another (see
+Every start-up shows the join card first: the colour test card with the
+screen's own Wi-Fi name, password and QR code, for 3 s (`JOIN_CARD_MS` in
+`main.c`; the screen's own Wi-Fi is up meanwhile, and a picture sent then ends
+it early). Then what was sent shows. Before anything has been sent, or if
+what's stored is damaged, the join card stays. `npm run reset-screen` (see the
+top-level README) erases a screen back to only that. If several pictures are stored one after another (see
 below), each shows for 15 s, then the next.
 
 You don't need any of this to use the screen: the website builds nothing and

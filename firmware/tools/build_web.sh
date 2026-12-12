@@ -8,8 +8,12 @@ set -euo pipefail
 firmware="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$firmware"
 out="$firmware/../public/firmware/esper-1.9"
-rm -rf "$out"
-for board in devkit-38 devkit-30 c3-mini; do
+# Every board, or only the ones named (tools/build_web.sh t-display): the others' builds stay.
+boards=("$@")
+[ ${#boards[@]} -eq 0 ] && boards=(devkit-38 devkit-30 c3-mini t-display)
+for board in "${boards[@]}"; do
+  [ -f "sdkconfig.board.$board" ] || { echo "No board called $board (no sdkconfig.board.$board)" >&2; exit 1; }
+  rm -rf "${out:?}/$board"
   build="build-web-$board"
   target=esp32
   [ "$board" = c3-mini ] && target=esp32c3

@@ -137,4 +137,14 @@ describe.skipIf(!hasCompiler)('the gyro, for the shot counter', () => {
     expect(ask(['unpack 40 00 FF 38 00 05 0C 80 FF FF 00 41 80 00'])).toEqual(['16384 -200 5 3200 -1 65 -32768'])
     expect(ask(['name 71', 'name 70', 'name 73', 'name 68', 'name 12'])).toEqual(['MPU-9250', 'MPU-6500', 'MPU-9255', 'MPU-6050', 'MPU (unknown kind)'])
   })
+
+  it('turns a gyro board laid a quarter turn round from the screen, as on the T-Display', () => {
+    // Its Y points to the picture's bottom, so a screen standing upright reads -1 g on Y and comes
+    // out +1 g on X, the picture's top.
+    expect(ask(['turn 0 -16384 0 0 0 0'])).toEqual(['16384 0 0 0 0 0'])
+    // Its X points to the picture's left.
+    expect(ask(['turn 16384 0 0 0 0 0'])).toEqual(['0 16384 0 0 0 0'])
+    expect(ask(['turn 1 2 3 4 5 6'])).toEqual(['-2 1 3 -5 4 6'])
+    expect(ask(['turn 0 -32768 0 0 -32768 0'])).toEqual(['32767 0 0 32767 0 0'])
+  })
 })

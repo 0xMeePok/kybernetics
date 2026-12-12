@@ -69,6 +69,9 @@ static void keep(const uint8_t regs[IMU_REGS])
 {
     imu_sample_t s;
     imu_unpack(regs, &s);
+#if BOARD_IMU_QUARTER_TURN
+    imu_quarter_turn(&s);
+#endif
     int64_t now = esp_timer_get_time();
     taskENTER_CRITICAL(&s_lock);
     s_latest = s;

@@ -266,6 +266,32 @@ decide how the C3 starts (8 is the blue LED, 9 the BOOT button). GPIO 20 and 21
 are free for the screen because the C3 talks to the computer over its own USB,
 which also carries the log.
 
+### T-Display ESP32, on a half breadboard
+
+The T-Display (LilyGO's, or a clone such as TENSTAR's with a CH9102 USB chip)
+has its own 1.14-inch ST7789V, 135×240, wired on the board: SCLK GPIO 18, MOSI
+19, CS 5, DC 16, RST 23, backlight 4. The player draws everything for 170×320
+as on the other boards and shrinks it 3/4 to 128×240 in `screen.c`, so the
+website, pictures and pages are the same; the picture has a 3-pixel black strip
+each side. The two buttons (GPIO 0 and 35) aren't used.
+
+It straddles the middle channel with its USB-C off the right end, and the gyro
+board lies over the bottom rails. The picture is
+`wiring-t-display-half-gyro.png` at the top of the repo.
+
+| Gyro board pin | T-Display pin |
+| --- | --- |
+| SDA | GPIO 21 |
+| SCL | GPIO 22 |
+| VCC, NCS | 3V |
+| GND, ADO, FSYNC | G |
+
+Lying sideways, the T-Display's screen has its top to the left, and the gyro
+board can only sit square to the breadboard (pins up, VCC on the right): a
+quarter turn from the screen, unlike on the other boards.
+`BOARD_IMU_QUARTER_TURN` in `main/board.h` turns its readings back, so lay it
+as in the picture.
+
 Go by the labels printed on your screen. If its pins are in a different order,
 move the wires to match the labels, not the positions. The pins live in
 `main/board.h`; if you wire a pin differently, change that line and build again.
@@ -422,8 +448,10 @@ docker run --rm -v "$PWD/..":/project -v ~/.kybernetics:/keys:ro -e KYBERNETICS_
 ```
 
 That builds once per board (`sdkconfig.board.devkit-38`,
-`sdkconfig.board.devkit-30` and `sdkconfig.board.c3-mini` on top of
-`sdkconfig.defaults`) and writes
+`sdkconfig.board.devkit-30`, `sdkconfig.board.c3-mini` and
+`sdkconfig.board.t-display` on top of `sdkconfig.defaults`), or only the boards
+named (`tools/build_web.sh t-display`, leaving the others' builds as they are),
+and writes
 `public/firmware/esper-1.9/<board>/`: bootloader, partition table, player and a
 `manifest.json` in the ESP Web Tools format (`builds` → `chipFamily` → `parts`),
 plus the board, each part's size and SHA-256, and the player's signature. The website refuses to install
@@ -501,3 +529,8 @@ not run on hardware. These parts are best guesses until it does:
   website's commands over the C3's own USB, restarting it from the website,
   and how fast it draws at 160 MHz on one core (the shot counter draws on one
   core instead of two) are untested.
+- **The T-Display build.** A TENSTAR T-Display (CH9102, 16 MB flash) runs
+  1.29.0 and shows the test card the right way up, in the right colours, with
+  its whole frame. Its MPU-6500, wired as in the picture, reads 1 g towards
+  the picture's top standing upright, so the quarter turn is right. Not yet
+  tried: pictures and pages drawn 3/4 size, and how fast it draws.

@@ -21,6 +21,14 @@ menu "ESPER screen"
         config ESPER_BOARD_C3_MINI
             bool "ESP32-C3 Super Mini (BLK on GPIO 5)"
             depends on IDF_TARGET_ESP32C3
+
+        config ESPER_BOARD_T_DISPLAY
+            bool "T-Display ESP32, its own 1.14-inch screen (BLK on GPIO 4)"
+            depends on IDF_TARGET_ESP32
+            help
+                The T-Display's 135x240 screen is on the board. Everything
+                is still made for 170x320 and drawn 3/4 size to fit it, with
+                a thin black strip each side.
     endchoice
 
     config ESPER_SCREEN_PIXEL_CLOCK_MHZ
@@ -66,6 +74,7 @@ menu "ESPER screen"
 
     config ESPER_SCREEN_MIRROR_X
         bool "Mirror the picture left to right"
+        default n if ESPER_BOARD_T_DISPLAY
         default y
         help
             On with the top-to-bottom mirror: the 1.9-inch screen's own top
@@ -74,6 +83,10 @@ menu "ESPER screen"
 
     config ESPER_SCREEN_MIRROR_Y
         bool "Mirror the picture top to bottom"
+        default n if ESPER_BOARD_T_DISPLAY
         default y
+        help
+            The T-Display needs neither mirror: it stands upright with its
+            USB-C at the bottom.
 
 endmenu

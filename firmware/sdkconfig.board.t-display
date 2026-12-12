@@ -1,0 +1,2 @@
+# Overlay for tools/build_web.sh: the T-Display ESP32 with its own 1.14-inch screen (BLK on GPIO 4).
+CONFIG_ESPER_BOARD_T_DISPLAY=y

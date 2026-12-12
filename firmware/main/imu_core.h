@@ -53,6 +53,11 @@ typedef struct {
 // The 14 registers from ACCEL_XOUT_H, as the chip sends them (big-endian).
 void imu_unpack(const uint8_t regs[IMU_REGS], imu_sample_t *out);
 
+// For a gyro board laid a quarter turn round from the screen: pins towards the
+// picture's right, VCC towards its bottom, as on a T-Display lying sideways on
+// a breadboard. Turns the reading into the axes above.
+void imu_quarter_turn(imu_sample_t *s);
+
 typedef struct {
     int angle; // degrees from upright, 0..180
     // As shots_set_lean() takes them: tan of how far it has dipped x 256,

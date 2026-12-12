@@ -7,6 +7,7 @@
 //   tipped TIP WAS PLACE         -> 1 or 0
 //   facing AX AY AZ              -> degrees the screen faces up (+) or down (-), or "none"
 //   unpack B0 .. B13 (hex)       -> AX AY AZ TEMP GX GY GZ
+//   turn AX AY AZ GX GY GZ       -> the same, a quarter turn round (imu_quarter_turn)
 //   name WHO (hex)               -> the chip's name
 #include <stdio.h>
 #include <stdlib.h>
@@ -73,6 +74,18 @@ int main(void)
             imu_sample_t s;
             imu_unpack(regs, &s);
             printf("%d %d %d %d %d %d %d\n", s.accel[0], s.accel[1], s.accel[2], s.temp, s.gyro[0], s.gyro[1], s.gyro[2]);
+        } else if (strcmp(word, "turn") == 0) {
+            imu_sample_t s = {0};
+            for (int k = 0; k < 6; k++) {
+                int16_t v = (int16_t)strtol(strtok(NULL, " \n"), NULL, 10);
+                if (k < 3) {
+                    s.accel[k] = v;
+                } else {
+                    s.gyro[k - 3] = v;
+                }
+            }
+            imu_quarter_turn(&s);
+            printf("%d %d %d %d %d %d\n", s.accel[0], s.accel[1], s.accel[2], s.gyro[0], s.gyro[1], s.gyro[2]);
         } else if (strcmp(word, "name") == 0) {
             printf("%s\n", imu_chip_name((uint8_t)strtoul(strtok(NULL, " \n"), NULL, 16)));
         } else {

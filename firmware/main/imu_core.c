@@ -13,6 +13,23 @@ void imu_unpack(const uint8_t r[IMU_REGS], imu_sample_t *out)
     out->temp = (int16_t)((r[6] << 8) | r[7]);
 }
 
+static int16_t negate(int16_t v)
+{
+    return v == INT16_MIN ? INT16_MAX : (int16_t)-v;
+}
+
+void imu_quarter_turn(imu_sample_t *s)
+{
+    // The chip's X points to the picture's left and its Y to the bottom, so
+    // the picture's up is -Y and its left is X. Z still faces out of the glass.
+    int16_t x = s->accel[0];
+    s->accel[0] = negate(s->accel[1]);
+    s->accel[1] = x;
+    x = s->gyro[0];
+    s->gyro[0] = negate(s->gyro[1]);
+    s->gyro[1] = x;
+}
+
 const imu_place_t IMU_PLACE[IMU_PLACES] = {
     {45, 30, 60},  // lying flat
     {45, 30, 300}, // on your forehead: a glance up is quicker than a shot

@@ -1,0 +1,40 @@
+{
+  "name": "ESPER player",
+  "version": "1.29.0",
+  "screen": "1.9",
+  "board": "t-display",
+  "mediaOffset": 1900544,
+  "new_install_prompt_erase": false,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "parts": [
+        {
+          "path": "bootloader.bin",
+          "offset": 4096,
+          "size": 24784,
+          "sha256": "e9f376c880874da25ce23a634baddd6e9e832e422ae4bf1da33593495780f1d0"
+        },
+        {
+          "path": "partition-table.bin",
+          "offset": 32768,
+          "size": 3072,
+          "sha256": "1feb824ad96874b2f758511312bf4617f5b8ee6927374af5a8ceae3199e691cc"
+        },
+        {
+          "path": "ota_data_initial.bin",
+          "offset": 57344,
+          "size": 8192,
+          "sha256": "7d2c7ac4888bfd75cd5f56e8d61f69595121183afc81556c876732fd3782c62f"
+        },
+        {
+          "path": "esper_player.bin",
+          "offset": 65536,
+          "size": 819280,
+          "sha256": "80076a45b98a137ecbb2149f2ef45a9a0e3934ba11e4a1aa9900e569ac2e0506",
+          "signature": "2db653bfd8c9e97f0409a52dc165eb75e97d2d465f522cfc114501e139f65e1eb3aa17e133f172aecc10f8ff81ea3d8b52937486fd3bd505f13fe10e0745af39"
+        }
+      ]
+    }
+  ]
+}

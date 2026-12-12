@@ -1,5 +1,6 @@
 /**
- * The boards the 1.9-inch screen can be wired to: two ESP32 DevKits and an ESP32-C3 Super Mini.
+ * The boards the 1.9-inch screen can be wired to: two ESP32 DevKits and an ESP32-C3 Super Mini;
+ * and the T-Display, with its own 1.14-inch screen, which shows the same 170x320 pictures 3/4 size.
  * Like ESPVerse, each board gets its own firmware build, because the backlight and gyro pins
  * differ (and the C3 is another chip): firmware made for one board's wiring leaves the other's
  * backlight pin alone, and the screen looks dead.
@@ -20,6 +21,11 @@ export const boards = [
     id: 'c3-mini',
     title: 'ESP32-C3 Super Mini',
     detail: 'Its own USB, no USB chip. Screen BLK on GPIO 5, gyro board on GPIO 0 and 1.',
+  },
+  {
+    id: 't-display',
+    title: 'T-Display ESP32',
+    detail: 'Its own 1.14-inch screen, which shows everything 3/4 size. CH9102 USB chip, gyro board on GPIO 21 and 22.',
   },
 ] as const
 

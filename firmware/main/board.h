@@ -1,6 +1,7 @@
 // Pin map for the ESPER screen: a 1.9-inch ST7789 (170x320) wired to an ESP32
-// DevKit, 38-pin or 30-pin, or an ESP32-C3 Super Mini (pick in
-// `idf.py menuconfig` -> "ESPER screen").
+// DevKit, 38-pin or 30-pin, or an ESP32-C3 Super Mini; or a T-Display ESP32
+// with its own 1.14-inch ST7789V (135x240) (pick in `idf.py menuconfig` ->
+// "ESPER screen").
 // The wirings are in firmware/README.md. If you move a wire, change the
 // matching line here and build again.
 #pragma once
@@ -13,6 +14,9 @@
 #if CONFIG_ESPER_BOARD_C3_MINI
 #define BOARD_ID            "c3-mini"
 #define BOARD_NAME          "1.9-inch ST7789 on an ESP32-C3 Super Mini"
+#elif CONFIG_ESPER_BOARD_T_DISPLAY
+#define BOARD_ID            "t-display"
+#define BOARD_NAME          "1.14-inch ST7789V on a T-Display ESP32"
 #elif CONFIG_ESPER_BOARD_DEVKIT_30
 #define BOARD_ID            "devkit-30"
 #define BOARD_NAME          "1.9-inch ST7789 on an ESP32 DevKit 30-pin"
@@ -43,6 +47,26 @@
 // And sending at full power its antenna garbles the signal, so other boards
 // hear nothing at all: 8.5 dBm (in quarter dBm) is the usual cure.
 #define BOARD_RADIO_MAX_TX_QDBM 34
+#elif CONFIG_ESPER_BOARD_T_DISPLAY
+// The screen is on the board, wired as LilyGO's T-Display pin map shows.
+// GPIO 21 and 22 (marked Wire_SDA and Wire_SCL) are free for the gyro board.
+// The two buttons (GPIO 0 and 35) aren't used: everything comes from the gyro.
+#define BOARD_ANTENNA_DB    0   // a PCB antenna like the DevKits'
+#define BOARD_LCD_SPI_HOST  SPI3_HOST
+#define BOARD_LCD_PIN_SCLK  GPIO_NUM_18
+#define BOARD_LCD_PIN_MOSI  GPIO_NUM_19
+#define BOARD_LCD_PIN_MISO  GPIO_NUM_NC
+#define BOARD_LCD_PIN_CS    GPIO_NUM_5
+#define BOARD_LCD_PIN_DC    GPIO_NUM_16
+#define BOARD_LCD_PIN_RST   GPIO_NUM_23
+#define BOARD_LCD_PIN_BL    GPIO_NUM_4  // high = on
+#define BOARD_PIN_IMU_SDA   GPIO_NUM_21
+#define BOARD_PIN_IMU_SCL   GPIO_NUM_22
+// Straddling a breadboard the T-Display lies sideways, its screen's top to
+// the left, and the gyro board can only sit square to the breadboard: pins up,
+// VCC right (wiring-t-display-half-gyro.png). That's a quarter turn from the
+// screen, which imu.c turns back.
+#define BOARD_IMU_QUARTER_TURN 1
 #else
 #define BOARD_ANTENNA_DB    0   // the DevKits' antennas, which LINK_NEAR_RSSI is set for
 #define BOARD_LCD_SPI_HOST  SPI3_HOST   // "VSPI"; GPIO 18 and 23 are its own fast pins
@@ -74,12 +98,32 @@
 #endif
 #endif
 
-// Portrait, with the screen's pins along the bottom edge.
+// Everything is drawn for a 170x320 screen standing upright: on the 1.9-inch
+// screen with its pins along the bottom edge.
 #define BOARD_LCD_WIDTH     170
 #define BOARD_LCD_HEIGHT    320
 #define BOARD_LCD_SWAP_XY   false
+#if CONFIG_ESPER_BOARD_T_DISPLAY
+// The T-Display's glass is 135x240, upright with its USB-C at the bottom.
+// screen.c draws the 170x320 picture 3/4 size on it: 128x240, 3 columns in
+// from the left. The ST7789V has memory for 240x320; the glass shows columns
+// 52 to 186 and rows 40 to 279, counted from the far side when mirrored.
+#define BOARD_PANEL_WIDTH   135
+#define BOARD_PANEL_HEIGHT  240
+#define BOARD_PANEL_SCALED  1
+#if CONFIG_ESPER_SCREEN_MIRROR_X
+#define BOARD_LCD_GAP_X     53
+#else
+#define BOARD_LCD_GAP_X     52
+#endif
+#define BOARD_LCD_GAP_Y     40
+#else
 // The ST7789 has memory for 240 columns. This 170-pixel panel shows the
 // middle 170, so drawing starts 35 columns in.
+#define BOARD_PANEL_WIDTH   BOARD_LCD_WIDTH
+#define BOARD_PANEL_HEIGHT  BOARD_LCD_HEIGHT
+#define BOARD_PANEL_SCALED  0
 #define BOARD_LCD_GAP_X     35
 #define BOARD_LCD_GAP_Y     0
+#endif
 #define board_lcd_new_panel esp_lcd_new_panel_st7789

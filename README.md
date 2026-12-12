@@ -3,6 +3,7 @@
 A free, open-source site that previews pictures and examples on a small color screen, and puts them on it with one click, from a phone over the screen's own Wi-Fi or from a computer over USB:
 
 - 1.9-inch ST7789, 170×320, on an ESP32 DevKit (38-pin or 30-pin) or an ESP32-C3 Super Mini, all with 4 MB flash
+- The T-Display ESP32, with its own 1.14-inch ST7789V (135×240): everything is made for 170×320 and drawn 3/4 size to fit, with a thin black strip each side
 
 **Wi-Fi is on by default** (player 1.24.0 and newer). Every screen runs its own Wi-Fi, `ESPER-XXXXXX`, with a password printed on the card in the box. A phone joins it, and from then on the site sends pictures, games and commands, runs Boards and Proximity, and updates the firmware, with no cable and no buttons on the screen. See [Put it on my screen](#put-it-on-my-screen).
 
@@ -55,7 +56,7 @@ Player 1.26.0 drops two older ways in: the home-network mode, where USB set the 
 
 What gets sent is always made for the screen: a baseline JPEG, or a GIF, no bigger than 170×320. A compressed choice is sent exactly as previewed. Anything else (an upload that fits, or the Callout drawn on a canvas) goes through the same compressor at the lightest strength that fits. Nothing is uploaded to a server.
 
-The firmware the site installs lives in `public/firmware/esper-1.9/<board>/`, one build per board (38-pin and 30-pin DevKit, and the C3 Super Mini), each with an ESP Web Tools-style manifest the site checks every download against. The site asks which board the screen is wired to before the first USB install, and shows the screen's serial output live, with what it reports about the picture. Rebuild it with `firmware/tools/build_web.sh` after changing the firmware; the build signs each player with your update key, which you make once with `firmware/tools/make_update_key.sh` and never commit or share. See [firmware/README.md](firmware/README.md).
+The firmware the site installs lives in `public/firmware/esper-1.9/<board>/`, one build per board (38-pin and 30-pin DevKit, the C3 Super Mini and the T-Display), each with an ESP Web Tools-style manifest the site checks every download against. The site asks which board the screen is wired to before the first USB install, and shows the screen's serial output live, with what it reports about the picture. Rebuild it with `firmware/tools/build_web.sh` after changing the firmware; the build signs each player with your update key, which you make once with `firmware/tools/make_update_key.sh` and never commit or share. See [firmware/README.md](firmware/README.md).
 
 ## Reset a screen
 

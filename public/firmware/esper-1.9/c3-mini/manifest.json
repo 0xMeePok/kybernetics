@@ -30,9 +30,9 @@
         {
           "path": "esper_player.bin",
           "offset": 65536,
-          "size": 846608,
-          "sha256": "3fbe42285409025dec29ab2830c9a6e0bf645035d9f850f5d58ed2baf9024161",
-          "signature": "34ab14f7b0e57724751b7a92e30f1d5c7bd68f273cc6fb50ae0affb8260a9357cae33f8ba684f12d1a7ffd60577aa581c934bea43af6c26b1bf9a4d27e16f659"
+          "size": 846672,
+          "sha256": "088595deee4c91e03c8f2561160bed8fea12f7ebbbd71d9a6d84e36b3f77a412",
+          "signature": "6db14f90c7d65aff66d28ba7c92746e348f4d2985193783693e8586b82af842647cc141e78fc7180cfaf8ae1c2fbd2437761a6864a0c2e799e531458e69a0466"
         }
       ]
     }

@@ -1,0 +1,54 @@
+1. Gyro under the ESP32 board, battery under the perfboard  (board 55.88 x 30 mm, 22 x 10 holes)
+  U2     top   Gyro MPU6050 module                within the board
+  J1     top   Pin header 1x12, 2 plastics        within the board
+  J2     top   Pin header 1x12, 2 plastics        within the board
+  U1     top   TENSTAR ESP32 + 1.14in screen      within the board
+  BT1    under LiPo 503040 3.7V 600mAh            past the board's edge by 0.25 mm
+  TP1    under Double-sided foam tape 0.8 mm      within the board
+  PL1    under Backing plate 55 x 30 x 1.6        within the board
+  CLIP1  under Hairclip (assumed 50 x 10 x 6)     within the board
+  SO1    under M2 standoff 6 mm                   within the board
+  SH1    top   M2 pan head screw                  within the board
+  SB1    under M2 pan head screw                  within the board
+  SO2    under M2 standoff 6 mm                   within the board
+  SH2    top   M2 pan head screw                  within the board
+  SB2    under M2 pan head screw                  within the board
+  SO3    under M2 standoff 6 mm                   within the board
+  SH3    top   M2 pan head screw                  within the board
+  SB3    under M2 pan head screw                  within the board
+  SO4    under M2 standoff 6 mm                   within the board
+  SH4    top   M2 pan head screw                  within the board
+  SB4    under M2 pan head screw                  within the board
+  U1 clears U2 by 1.7 mm
+  U1 rests on J1 and J2, under 11% of its area
+  TP1 rests on BT1, under 100% of its area
+  PL1 rests on TP1 and SO1 and SO2 and SO3 and SO4, under 63% of its area
+  CLIP1 rests on PL1, under 100% of its area
+  SB1 rests on PL1, under 100% of its area
+  SB2 rests on PL1, under 100% of its area
+  SB3 rests on PL1, under 100% of its area
+  SB4 rests on PL1, under 100% of its area
+  on standard headers (2.5 mm) U1 would sit 0.8 mm into U2
+  U2 hidden under the ESP32 board: 100%
+  J1 hidden under the ESP32 board: 92%
+  J2 hidden under the ESP32 board: 92%
+  SH1 hidden under the ESP32 board: 93%
+  SH2 hidden under the ESP32 board: 93%
+  SH3 hidden under the ESP32 board: 93%
+  SH4 hidden under the ESP32 board: 93%
+  height: 13.5 above + 1.6 board + 13.6 below = 28.7 mm
+
+2. Gyro beside the clip, under the battery  (board 55.88 x 30 mm, 22 x 10 holes)
+  J1     top   Pin header 1x12, 1 plastic         within the board
+  J2     top   Pin header 1x12, 1 plastic         within the board
+  U1     top   TENSTAR ESP32 + 1.14in screen      within the board
+  BT1    under LiPo 503040 3.7V 600mAh            past the board's edge by 0.25 mm
+  U2     under Gyro MPU6050 module                within the board
+  CLIP1  under Hairclip (assumed 50 x 10 x 6)     within the board
+  U1 rests on J1 and J2, under 11% of its area
+  U2 rests on BT1, under 100% of its area
+  CLIP1 rests on BT1, under 84% of its area
+  J1 hidden under the ESP32 board: 92%
+  J2 hidden under the ESP32 board: 92%
+  height: 11 above + 1.6 board + 11.2 below = 23.8 mm
+

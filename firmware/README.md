@@ -310,6 +310,13 @@ that older screens leave out. Every reading goes in the log, such as
 `main/battery_core.c` (tested in `src/battery.test.ts`), the ADC in
 `main/battery.c`.
 
+To time a charge, unplug USB and leave it running. The player counts the
+minutes it's awake on battery from the moment it's unplugged, saves them every
+5 minutes (a reset or the sleep button carries on the count), and stops at
+"Battery empty" or when USB goes back in. Its next start-up says how it went
+in the log: `battery: @run last battery run: 312 min (5h 12m) on battery,
+4134 -> 3349 mV, ended by "Battery empty"`.
+
 It straddles the middle channel with its USB-C off the right end, and the gyro
 board lies over the bottom rails. The picture is
 `wiring-t-display-half-gyro.png` at the top of the repo.

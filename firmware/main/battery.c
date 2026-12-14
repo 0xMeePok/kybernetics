@@ -27,6 +27,7 @@ void battery_sleep(void) {}
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_adc/adc_oneshot.h"
 #include "esp_log.h"
+#include "nvs.h"
 #include "esp_timer.h"
 #include "media.h"
 #include "freertos/FreeRTOS.h"
@@ -55,6 +56,26 @@ static battery_t s_battery;
 static uint32_t s_due_ms;     // the next reading
 static bool s_settling;       // the divider is on, waiting for the reading
 static bool s_strip;          // the "BATTERY LOW" strip is up
+
+// The battery run: how long it has run on battery since it was last unplugged,
+// kept in NVS so a reset or the sleep button doesn't lose it, and read back
+// in the log at start-up (how long a charge lasts).
+#define RUN_SAVE_MS (5 * 60 * 1000) // saved this often while running on battery
+typedef struct {
+    uint32_t minutes;   // on battery, awake
+    uint16_t start_mv;  // smoothed, when it was unplugged
+    uint16_t last_mv;   // smoothed, when last saved
+    uint8_t ended;      // RUN_* below
+    uint8_t spare[3];
+} run_t;
+enum { RUN_GOING = 0, RUN_EMPTY = 1, RUN_USB = 2 };
+static run_t s_run;
+static bool s_have_run;     // s_run holds a run (from NVS, or started now)
+static bool s_running;      // counting now
+static uint32_t s_run_from; // now_ms() when this boot's count started
+static uint32_t s_run_base; // minutes counted before it
+static uint32_t s_run_saved;
+static bool s_was_usb;      // the last reading was on USB
 // Read by the web server's task too.
 static atomic_int s_percent = -1;
 static atomic_bool s_charging;
@@ -90,6 +111,87 @@ static int read_pin_mv(void)
     return n ? (total + n / 2) / n : -1;
 }
 
+static void run_save(void)
+{
+    nvs_handle_t h;
+    if (nvs_open("battery", NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    nvs_set_blob(h, "run", &s_run, sizeof(s_run));
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+static void run_load(void)
+{
+    nvs_handle_t h;
+    size_t size = sizeof(s_run);
+    s_have_run = false;
+    if (nvs_open("battery", NVS_READONLY, &h) == ESP_OK) {
+        s_have_run = nvs_get_blob(h, "run", &s_run, &size) == ESP_OK && size == sizeof(s_run);
+        nvs_close(h);
+    }
+    if (!s_have_run) {
+        return;
+    }
+    static const char *const how[] = {"still going (reset or woken on battery)", "ended by \"Battery empty\"",
+                                      "ended by plugging in USB"};
+    ESP_LOGI(TAG, "@run last battery run: %lu min (%luh %02lum) on battery, %u -> %u mV, %s",
+             (unsigned long)s_run.minutes, (unsigned long)s_run.minutes / 60, (unsigned long)s_run.minutes % 60,
+             s_run.start_mv, s_run.last_mv, s_run.ended <= RUN_USB ? how[s_run.ended] : "?");
+}
+
+// Keeps the run up to date with this reading: starts one when unplugged,
+// counts while on battery, ends it on USB or when empty.
+static void run_step(battery_event_t event, uint32_t now)
+{
+    bool usb = s_battery.charging;
+    uint16_t mv = (uint16_t)battery_mv(&s_battery);
+    if (usb) {
+        if (s_running) {
+            s_running = false;
+            s_run.minutes = s_run_base + (now - s_run_from) / 60000;
+            s_run.last_mv = mv;
+            s_run.ended = RUN_USB;
+            run_save();
+            ESP_LOGI(TAG, "@run plugged in after %lu min on battery", (unsigned long)s_run.minutes);
+        }
+        s_was_usb = true;
+        return;
+    }
+    if (!s_running) {
+        if (s_was_usb || !s_have_run) {
+            // Unplugged (or the first run ever): a new run.
+            s_run = (run_t){.start_mv = mv, .last_mv = mv, .ended = RUN_GOING};
+            s_have_run = true;
+            s_run_base = 0;
+            ESP_LOGI(TAG, "@run on battery from %u mV: counting", mv);
+        } else if (s_run.ended == RUN_GOING) {
+            s_run_base = s_run.minutes; // reset or woken mid-run: carry on
+            ESP_LOGI(TAG, "@run carrying on from %lu min", (unsigned long)s_run_base);
+        } else {
+            s_was_usb = false;
+            return; // the last run ended (and isn't plugged in since): keep it to read
+        }
+        s_running = true;
+        s_run_from = s_run_saved = now;
+        run_save();
+    }
+    s_was_usb = false;
+    s_run.minutes = s_run_base + (now - s_run_from) / 60000;
+    s_run.last_mv = mv;
+    if (event == BATTERY_EMPTY) {
+        s_run.ended = RUN_EMPTY;
+        s_running = false;
+        run_save();
+        ESP_LOGW(TAG, "@run empty after %lu min (%luh %02lum) on battery, from %u mV", (unsigned long)s_run.minutes,
+                 (unsigned long)s_run.minutes / 60, (unsigned long)s_run.minutes % 60, s_run.start_mv);
+    } else if (now - s_run_saved >= RUN_SAVE_MS) {
+        s_run_saved = now;
+        run_save();
+    }
+}
+
 static void show_strip(bool show);
 
 static void take_reading(uint32_t now)
@@ -117,6 +219,7 @@ static void take_reading(uint32_t now)
     if (event != BATTERY_NOTHING) {
         atomic_store(&s_changed, true);
     }
+    run_step(event, now);
     if (s_battery.low != s_strip) {
         show_strip(s_battery.low);
     }
@@ -170,6 +273,7 @@ void battery_start(void)
     }
     s_ready = true;
     battery_init(&s_battery);
+    run_load();
 
     // The first reading now, so the join card shows it.
     divider(true);

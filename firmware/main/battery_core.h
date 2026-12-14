@@ -17,7 +17,7 @@
 #define BATTERY_RISE_MV 15       // risen this much over BATTERY_TREND readings: charging
 #define BATTERY_TREND 18         // readings looked back over (3 minutes)
 #define BATTERY_MIN_MV 2800      // outside these, no battery is wired to the pin
-#define BATTERY_MAX_MV 4700      // (or the divider isn't there): say nothing
+#define BATTERY_MAX_MV 5500      // (or the divider isn't there): say nothing. On USB it reads up to ~4.75 V
 
 typedef struct {
     bool known;                    // a good reading has come in

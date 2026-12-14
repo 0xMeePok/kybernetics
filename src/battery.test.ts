@@ -38,7 +38,7 @@ describe.skipIf(!hasCompiler)('the battery', () => {
   })
 
   it('says nothing when no battery is wired to the pin', () => {
-    const out = readings(0, 120, 5000, 0, 0, 0, 0, 0)
+    const out = readings(0, 120, 6000, 0, 0, 0, 0, 0)
     expect(out.every((r) => r.event === 'nothing' && r.mv === 0)).toBe(true)
   })
 
@@ -73,6 +73,10 @@ describe.skipIf(!hasCompiler)('the battery', () => {
 
   it('knows USB is in when the reading jumps or stays above 4.25 V, and out when it drops', () => {
     expect(readings(4300)[0].charging).toBe(true)
+    // A T-Display on USB reads up to about 4.75 V (its first reading after a reset, 4734 mV).
+    expect(readings(4734)[0]).toMatchObject({ event: 'changed', percent: 100, charging: true })
+    // Then it settles at about 4.57 V: still on USB.
+    expect(readings(4742, 4570, 4564).map((r) => r.charging)).toEqual([true, true, true])
     expect(readings(3900, 3980, 3990, 3900).map((r) => r.charging)).toEqual([false, true, true, false])
   })
 

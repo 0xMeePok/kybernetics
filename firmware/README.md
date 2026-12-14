@@ -288,8 +288,8 @@ left button (GPIO 0) is the BOOT button, and stays unused. The timing is in
 **Battery level** (player 1.31.0 and newer): with a LiPo in the board's JST
 socket, the player reads it every 10 seconds on GPIO 34 (ADC1 channel 6),
 through the board's 2:1 divider, which GPIO 14 switches on only while it
-reads. That's LilyGO's T-Display wiring; a clone may differ, and if nothing is
-on GPIO 34 the player says nothing about a battery. Sixteen samples make a
+reads. That's LilyGO's T-Display wiring, and TENSTAR's clone has it too; if
+nothing is on GPIO 34 the player says nothing about a battery. Sixteen samples make a
 reading, smoothed over the last few, then a LiPo table makes it a percent
 (4.20 V 100 %, 4.00 V 80 %, 3.85 V 60 %, 3.75 V 40 %, 3.65 V 20 %, 3.50 V 5 %,
 3.40 V and below 0 %, straight lines between). The join card, which every
@@ -299,8 +299,8 @@ less a thin orange "BATTERY LOW" strip sits across the top of the screen over
 whatever shows, until it's charging (`screen_keep_top` in `main/screen.c`
 keeps those rows from everything else). Below 3.35 V for 30 seconds the
 screen shows "Battery empty" and sleeps as the sleep button does, so the cell isn't run flat; charge it, then
-press the button. On USB the battery reads high (above 4.25 V, a jump up, or a
-steady climb): the player calls that "on USB", never says low, and never
+press the button. On USB the battery reads high (the TENSTAR clone reads about
+4.57 V, 4.75 V just after start-up; or a jump up, or a steady climb): the player calls that "on USB", never says low, and never
 sleeps for it; the percent then reads high until it's unplugged. The Boards
 page shows each screen's battery beside it: in `GET /info`, in `GET /screens`,
 and in a second hello on the network, `ESPER1-BATTERY ESPER-A1B2C3 87 battery`,
@@ -571,6 +571,8 @@ not run on hardware. These parts are best guesses until it does:
   tried: pictures and pages drawn 3/4 size, and how fast it draws. The sleep
   button (1.30.0) builds and its timing passes its tests, but hasn't been
   pressed on a T-Display yet: sleeping, waking, and the current it draws
-  asleep are unmeasured. The battery level (1.31.0) assumes LilyGO's divider
-  on GPIO 34 and 14; its readings haven't been checked against a multimeter,
-  nor its "on USB" guesses against a real charge.
+  asleep are unmeasured. The battery level (1.31.0) runs on the TENSTAR
+  T-Display with an 800 mAh LiPo: on USB it reads a steady 4.57 V (2285 mV
+  at GPIO 34) and says "100%, on USB". Not yet checked: readings on battery
+  alone against a multimeter, and the "BATTERY LOW" strip and "Battery empty"
+  sleep on a real low battery.

@@ -76,7 +76,8 @@ battery_event_t battery_reading(battery_t *b, int mv, uint32_t now_ms)
         int step = mv - battery_mv(b);
         if (abs(step) >= BATTERY_STEP_MV) {
             // USB in (the charge current lifts it) or out (it drops back): start from here.
-            b->charging = step > 0;
+            // Still above what a LiPo rests at, it's still on USB (it reads highest just after start-up).
+            b->charging = step > 0 || mv >= BATTERY_USB_MV;
             b->smooth_x16 = mv * 16;
             trend_restart(b, mv);
         } else {

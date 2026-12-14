@@ -63,6 +63,8 @@ static bool on_trans_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_d
 
 esp_err_t screen_init(void)
 {
+    // screen_sleep() held the backlight pin low through deep sleep: let it go.
+    gpio_hold_dis(BOARD_LCD_PIN_BL);
     ledc_timer_config_t bl_timer = {
         .speed_mode = BL_MODE,
         .duty_resolution = BL_BITS,
@@ -164,6 +166,22 @@ void screen_brightness(int percent)
     s_bl_percent = percent;
     ESP_LOGI(TAG, "brightness %d%%", percent);
     backlight_apply();
+}
+
+void screen_sleep(void)
+{
+    screen_wait();
+    s_bl_on = false;
+    backlight_apply();
+    ledc_stop(BL_MODE, BL_CHANNEL, 0);
+    esp_lcd_panel_disp_on_off(s_panel, false);
+    esp_lcd_panel_disp_sleep(s_panel, true);
+    // Asleep, the pins let go, and a floating backlight pin can glow: hold it
+    // low until screen_init() starts again.
+    gpio_set_direction(BOARD_LCD_PIN_BL, GPIO_MODE_OUTPUT);
+    gpio_set_level(BOARD_LCD_PIN_BL, 0);
+    gpio_hold_en(BOARD_LCD_PIN_BL);
+    gpio_deep_sleep_hold_en();
 }
 
 static inline uint16_t to_be(uint16_t v)

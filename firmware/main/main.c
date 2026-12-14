@@ -12,6 +12,8 @@
 // find the screen again by switching it off and on. Then what was sent shows;
 // before anything has been sent, or if what's stored is damaged, the join card
 // stays.
+// On a T-Display, holding its right button for 2 seconds puts it to sleep
+// until the button is pressed again (power.h).
 // With several pictures stored one after another (a playlist, see
 // media_format.h), each shows for PLAYLIST_MS, then the next.
 
@@ -26,6 +28,7 @@
 #include "media.h"
 #include "version.h"
 #include "nvs_flash.h"
+#include "power.h"
 #include "screen.h"
 #include "serial_cmd.h"
 #include "test_card.h"
@@ -47,6 +50,7 @@ static const char *TAG = "esper";
 static void wait_until(TickType_t due)
 {
     for (;;) {
+        power_poll(); // a long press of the sleep button (power.h) sleeps from here
         if (media_has_changed()) {
             return;
         }
@@ -109,6 +113,7 @@ void app_main(void)
     ESP_ERROR_CHECK(err);
 
     ESP_ERROR_CHECK(screen_init());
+    power_start();
     imu_start(); // before the shot counter opens: it tips with the gyro board if there is one
     ESP_ERROR_CHECK(media_init());
     ESP_LOGI(TAG, "%s %s on a %dx%d screen", ESPER_FIRMWARE_NAME, ESPER_FIRMWARE_VERSION,

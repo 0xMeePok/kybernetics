@@ -182,6 +182,13 @@ bool imu_start(void)
     return true;
 }
 
+void imu_sleep(void)
+{
+    if (s_dev && write_reg(REG_PWR_MGMT_1, 0x40) == ESP_OK) { // SLEEP; imu_start() resets it awake
+        ESP_LOGI(TAG, "gyro board asleep");
+    }
+}
+
 bool imu_ready(void)
 {
     return s_dev != NULL;

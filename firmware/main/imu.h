@@ -13,6 +13,10 @@
 // Looks for the board at start-up and sets it going. False if there isn't one.
 bool imu_start(void);
 
+// Puts the board to sleep, before the ESP32 sleeps (power.h). Only from the
+// main loop.
+void imu_sleep(void);
+
 // True once imu_start() found the board.
 bool imu_ready(void);
 

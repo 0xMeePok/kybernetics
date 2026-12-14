@@ -50,7 +50,9 @@
 #elif CONFIG_ESPER_BOARD_T_DISPLAY
 // The screen is on the board, wired as LilyGO's T-Display pin map shows.
 // GPIO 21 and 22 (marked Wire_SDA and Wire_SCL) are free for the gyro board.
-// The two buttons (GPIO 0 and 35) aren't used: everything comes from the gyro.
+// Of the two buttons beside its USB-C, the right one (GPIO 35, the USB-C at the
+// bottom) sends it to sleep when held, and wakes it (power.h).
+// The left one (GPIO 0) is the BOOT button, left alone.
 #define BOARD_ANTENNA_DB    0   // a PCB antenna like the DevKits'
 #define BOARD_LCD_SPI_HOST  SPI3_HOST
 #define BOARD_LCD_PIN_SCLK  GPIO_NUM_18
@@ -62,6 +64,7 @@
 #define BOARD_LCD_PIN_BL    GPIO_NUM_4  // high = on
 #define BOARD_PIN_IMU_SDA   GPIO_NUM_21
 #define BOARD_PIN_IMU_SCL   GPIO_NUM_22
+#define BOARD_PIN_SLEEP_BUTTON GPIO_NUM_35 // pressed = low; the board pulls it up
 // Straddling a breadboard the T-Display lies sideways, its screen's top to
 // the left, and the gyro board can only sit square to the breadboard: pins up,
 // VCC right (wiring-t-display-half-gyro.png). That's a quarter turn from the

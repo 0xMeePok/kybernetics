@@ -14,6 +14,10 @@ esp_err_t screen_init(void);
 // Turns the backlight on or off.
 void screen_backlight(bool on);
 
+// Before deep sleep: the backlight off (held off while asleep) and the
+// screen's own sleep, where it draws next to nothing. screen_init() wakes it.
+void screen_sleep(void);
+
 // How bright the backlight is when on, 1..100 percent (100 at start).
 void screen_brightness(int percent);
 

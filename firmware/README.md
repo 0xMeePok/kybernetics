@@ -273,7 +273,17 @@ has its own 1.14-inch ST7789V, 135×240, wired on the board: SCLK GPIO 18, MOSI
 19, CS 5, DC 16, RST 23, backlight 4. The player draws everything for 170×320
 as on the other boards and shrinks it 3/4 to 128×240 in `screen.c`, so the
 website, pictures and pages are the same; the picture has a 3-pixel black strip
-each side. The two buttons (GPIO 0 and 35) aren't used.
+each side.
+
+**Sleep button** (player 1.30.0 and newer): hold the right-hand of the two
+buttons beside the USB-C (GPIO 35) for 2 seconds and the screen shows
+"Sleeping"; let go and the backlight, the screen, the gyro board and the ESP32
+go to sleep. Press it again to wake: the player starts up as if switched on,
+join card first. It's a soft off between uses, not a true one: asleep, the
+board still draws a little from the battery (its USB chip and power regulator
+stay on), so a battery that sits for days wants a switch in its red lead. The
+left button (GPIO 0) is the BOOT button, and stays unused. The timing is in
+`main/power_core.c`, the sleep in `main/power.c`.
 
 It straddles the middle channel with its USB-C off the right end, and the gyro
 board lies over the bottom rails. The picture is
@@ -533,4 +543,7 @@ not run on hardware. These parts are best guesses until it does:
   1.29.0 and shows the test card the right way up, in the right colours, with
   its whole frame. Its MPU-6500, wired as in the picture, reads 1 g towards
   the picture's top standing upright, so the quarter turn is right. Not yet
-  tried: pictures and pages drawn 3/4 size, and how fast it draws.
+  tried: pictures and pages drawn 3/4 size, and how fast it draws. The sleep
+  button (1.30.0) builds and its timing passes its tests, but hasn't been
+  pressed on a T-Display yet: sleeping, waking, and the current it draws
+  asleep are unmeasured.

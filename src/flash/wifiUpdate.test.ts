@@ -281,6 +281,47 @@ describe.skipIf(!hasCompiler)('screens finding each other on the network', () =>
     expect(ask(`heard 1000|172.20.10.4"|${hello('ESPER-A1B2C3')}`)).toEqual(['-1'])
   })
 
+  it('hears how a screen’s battery is, from its own battery hello, and lists it', () => {
+    expect(ask('battery ESPER-A1B2C3|87|0', 'battery ESPER-A1B2C3|100|1', 'battery ESPER-A1B2C3|-1|0', 'battery ESPER-A1B2C3|101|0')).toEqual([
+      'ESPER1-BATTERY ESPER-A1B2C3 87 battery',
+      'ESPER1-BATTERY ESPER-A1B2C3 100 charging',
+      '-',
+      '-',
+    ])
+    const out = ask(
+      // Before its first hello it isn't on the list: left out.
+      `heard 900|172.20.10.4|ESPER1-BATTERY ESPER-A1B2C3 90 battery`,
+      `heard 1000|172.20.10.4|${hello('ESPER-A1B2C3', 't-display', '1.31.0')}`,
+      `heard 1000|172.20.10.4|ESPER1-BATTERY ESPER-A1B2C3 87 battery`,
+      // From somewhere else: not believed.
+      `heard 1000|172.20.10.9|ESPER1-BATTERY ESPER-A1B2C3 5 battery`,
+      `heard 1000|172.20.10.6|${hello('ESPER-0000AA', 'devkit-30', '1.26.0')}`,
+      // A hello again keeps what it said about its battery.
+      `heard 6000|172.20.10.4|${hello('ESPER-A1B2C3', 't-display', '1.31.0')}`,
+      'screens 6000',
+      `heard 7000|172.20.10.4|ESPER1-BATTERY ESPER-A1B2C3 100 charging`,
+      'screens 7000',
+    )
+    expect(out.slice(0, 6)).toEqual(['-1', '1', '0', '-1', '1', '0'])
+    expect(JSON.parse(out[6]!).screens.slice(1)).toEqual([
+      { own: 'ESPER-A1B2C3', address: '172.20.10.4', board: 't-display', version: '1.31.0', heard: 0, battery: 87, charging: false },
+      { own: 'ESPER-0000AA', address: '172.20.10.6', board: 'devkit-30', version: '1.26.0', heard: 5 },
+    ])
+    expect(out[7]).toBe('0')
+    expect(JSON.parse(out[8]!).screens[1]).toMatchObject({ own: 'ESPER-A1B2C3', battery: 100, charging: true })
+  })
+
+  it('ignores a battery hello that isn’t right', () => {
+    const odd = ['87 charged', '087 battery', '101 battery', '-1 battery', '8a battery', '87 battery extra', '87']
+    const out = ask(
+      `heard 1000|172.20.10.4|${hello('ESPER-A1B2C3', 't-display', '1.31.0')}`,
+      ...odd.map((tail) => `heard 1000|172.20.10.4|ESPER1-BATTERY ESPER-A1B2C3 ${tail}`),
+      'screens 1000',
+    )
+    expect(out.slice(1, -1)).toEqual(odd.map(() => '-1'))
+    expect(JSON.parse(out.at(-1)!).screens[1]).not.toHaveProperty('battery')
+  })
+
   it('forgets a screen not heard for 30 s, and makes room for a new one when full', () => {
     const many = Array.from({ length: 17 }, (_, i) => `heard ${1000 + i}|172.20.10.${10 + i}|${hello(`ESPER-0000${(i + 16).toString(16).toUpperCase()}`)}`)
     const out = ask(...many, 'screens 2000', 'forget 31005', 'forget 40000')

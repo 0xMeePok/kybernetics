@@ -37,6 +37,12 @@ esp_err_t screen_draw(int x, int y, int w, int h, const uint16_t *rgb565);
 esp_err_t screen_draw_queued(int x, int y, int w, int h, const uint16_t *rgb565);
 void screen_wait(void);
 
+// Keeps the top `rows` rows (0: none) for a notice that stays over whatever
+// is drawn, such as the battery's "Battery low" (battery.h): drawing and
+// filling leave them out from now on. To draw the notice itself, set 0, draw
+// it, then set the rows again.
+void screen_keep_top(int rows);
+
 // screen_draw_queued() for a rectangle inside a bigger picture: rows start
 // `stride` pixels apart.
 esp_err_t screen_draw_queued_stride(int x, int y, int w, int h, const uint16_t *rgb565, int stride);

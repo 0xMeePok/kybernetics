@@ -248,6 +248,31 @@ describe('finding every screen through one', () => {
     expect(document.body.textContent).toContain('3 of 3 screens answered.')
   })
 
+  it('shows the battery of a screen that reads its own, and nothing for the others', async () => {
+    localStorage.setItem('kybernetics:network-screens', JSON.stringify([entry(MAIN, MAIN, MAIN_IP)]))
+    fakeScreenWifi(
+      { own: MAIN, network: 'joined', networkName: HOTSPOT, address: MAIN_IP, version: '1.31.0' },
+      {
+        address: `http://${MAIN_IP}/`,
+        heard: [
+          { own: MAIN, address: MAIN_IP, board: 'devkit-30', version: '1.31.0' },
+          { own: BAR, address: BAR_IP, board: 't-display', version: '1.31.0', battery: 80, charging: false },
+          { own: DOOR, address: DOOR_IP, board: 't-display', version: '1.31.0', battery: 18, charging: false },
+        ],
+        others: {
+          [BAR_IP]: { own: BAR, board: 't-display', version: '1.31.0', battery: 87, charging: true },
+          [DOOR_IP]: { own: DOOR, board: 't-display', version: '1.31.0', battery: 18, charging: false },
+        },
+      },
+    )
+    await mount('/boards')
+    await click(button('Look again'), 100)
+    // Each screen's own answer is the latest.
+    expect(row(BAR).textContent).toContain('Battery87%, on USB')
+    expect(row(DOOR).textContent).toContain('Battery18%, low: charge it soon')
+    expect(row(MAIN).textContent).not.toContain('Battery')
+  })
+
   it('from a new browser, learns them all over one screen’s own Wi-Fi', async () => {
     fakeScreenWifi({ own: MAIN, network: 'joined', networkName: HOTSPOT, address: MAIN_IP, version: '1.27.0' }, { heard: heard() })
     await mount('/boards')

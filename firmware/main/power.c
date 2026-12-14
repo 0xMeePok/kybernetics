@@ -6,6 +6,7 @@
 
 void power_start(void) {}
 void power_poll(void) {}
+void power_sleep(const char *title, const char *line1, const char *line2) {}
 
 #else
 
@@ -14,6 +15,7 @@ void power_poll(void) {}
 #include "esp_log.h"
 #include "esp_sleep.h"
 #include "esp_timer.h"
+#include "battery.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "imu.h"
@@ -58,14 +60,14 @@ static void draw_line(const char *text, int y, int scale, uint16_t colour)
 #endif
 }
 
-static void sleep_now(void)
+void power_sleep(const char *title, const char *line1, const char *line2)
 {
-    ESP_LOGI(TAG, "button held: going to sleep (press it again to wake)");
     media_lock(); // never let go: nothing else draws from here on
+    screen_keep_top(0); // over the "BATTERY LOW" strip too
     screen_fill(CARD_BLACK);
-    draw_line("Sleeping", 130, 3, CARD_WHITE);
-    draw_line("Press again", 170, 2, CARD_GREY);
-    draw_line("to wake", 188, 2, CARD_GREY);
+    draw_line(title, 130, 3, CARD_WHITE);
+    draw_line(line1, 170, 2, CARD_GREY);
+    draw_line(line2, 188, 2, CARD_GREY);
     uint32_t shown = now_ms();
 
     // Asleep while still held, it would wake straight away: wait until it's let go.
@@ -86,7 +88,8 @@ static void sleep_now(void)
     }
 
     imu_sleep();
-    screen_sleep();
+    battery_sleep();
+    screen_sleep(); // last: it holds the pins set for sleep
     esp_err_t err = esp_sleep_enable_ext0_wakeup(BOARD_PIN_SLEEP_BUTTON, 0);
     if (err != ESP_OK) {
         // Without a way to wake, sleeping would need the battery switch: start again instead.
@@ -122,7 +125,8 @@ void power_start(void)
 void power_poll(void)
 {
     if (power_button_step(&s_button, pressed(), now_ms())) {
-        sleep_now();
+        ESP_LOGI(TAG, "button held: going to sleep (press it again to wake)");
+        power_sleep("Sleeping", "Press again", "to wake");
     }
 }
 

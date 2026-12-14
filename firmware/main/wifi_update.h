@@ -19,9 +19,10 @@
 // Served on both:
 //   GET  /         the screen's own page, which the website talks through
 //   GET  /info     what this screen is, as JSON (with its own Wi-Fi's password
-//                  to a phone on that Wi-Fi only)
+//                  to a phone on that Wi-Fi only, and "battery" and "charging"
+//                  on a board that reads its battery, battery.h, 1.31.0 and newer)
 //   GET  /screens  the screens on the network this one hears, itself first,
-//                  as JSON (player 1.27.0 and newer)
+//                  as JSON (player 1.27.0 and newer; their batteries 1.31.0 and newer)
 //   GET  /log?since=N   what the screen has said since byte N (X-Log-Start, X-Log-Next)
 //   POST /serial   lines (and "link data" bytes) as if sent over USB (serial_cmd.h)
 //   POST /media    a picture, as the website packs it (media_format.h)

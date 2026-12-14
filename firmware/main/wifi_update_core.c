@@ -627,11 +627,37 @@ bool wu_network_ok(const char *name, const char *password)
 // ---- Finding each other on the network ----
 
 #define HELLO_MARK "ESPER1"
+#define BATTERY_MARK "ESPER1-BATTERY"
 
 size_t wu_hello(const char *own, const char *board, const char *version, char *out, size_t size)
 {
     int n = snprintf(out, size, HELLO_MARK " %s %s %s", own, board, version);
     return n > 0 && (size_t)n < size && (size_t)n < WU_HELLO_MAX ? (size_t)n : 0;
+}
+
+size_t wu_battery_hello(const char *own, int percent, bool charging, char *out, size_t size)
+{
+    if (percent < 0 || percent > 100) {
+        return 0;
+    }
+    int n = snprintf(out, size, BATTERY_MARK " %s %d %s", own, percent, charging ? "charging" : "battery");
+    return n > 0 && (size_t)n < size && (size_t)n < WU_HELLO_MAX ? (size_t)n : 0;
+}
+
+// "0" to "100", nothing else. -1 if it isn't.
+static int percent_word(const char *s)
+{
+    size_t len = strlen(s);
+    if (len < 1 || len > 3 || (len > 1 && s[0] == '0')) {
+        return -1;
+    }
+    for (size_t i = 0; i < len; i++) {
+        if (!isdigit((unsigned char)s[i])) {
+            return -1;
+        }
+    }
+    int n = atoi(s);
+    return n <= 100 ? n : -1;
 }
 
 // "ESPER-" and six capital hex digits, as wifi_update.c names its own Wi-Fi.
@@ -697,7 +723,27 @@ int wu_hello_heard(wu_peers_t *peers, const char *hello, size_t len, const char 
         *space = '\0';
         p = space + 1;
     }
-    if (n != 4 || strcmp(word[0], HELLO_MARK) != 0 || !own_name(word[1]) || (self && strcmp(word[1], self) == 0)) {
+    if (n != 4 || !own_name(word[1]) || (self && strcmp(word[1], self) == 0)) {
+        return -1;
+    }
+    if (strcmp(word[0], BATTERY_MARK) == 0) {
+        int percent = percent_word(word[2]);
+        bool charging = strcmp(word[3], "charging") == 0;
+        if (percent < 0 || (!charging && strcmp(word[3], "battery") != 0)) {
+            return -1;
+        }
+        for (int i = 0; i < peers->count; i++) {
+            wu_peer_t *p = &peers->peer[i];
+            if (strcmp(p->own, word[1]) == 0 && strcmp(p->address, address) == 0) {
+                p->has_battery = true;
+                p->battery = (uint8_t)percent;
+                p->charging = charging;
+                return 0;
+            }
+        }
+        return -1; // its first hello says where it is
+    }
+    if (strcmp(word[0], HELLO_MARK) != 0) {
         return -1;
     }
     for (int i = 2; i < 4; i++) {
@@ -725,6 +771,9 @@ int wu_hello_heard(wu_peers_t *peers, const char *hello, size_t len, const char 
             }
         }
     }
+    if (!found) {
+        slot->has_battery = false; // until it says
+    }
     snprintf(slot->own, sizeof(slot->own), "%s", word[1]);
     snprintf(slot->board, sizeof(slot->board), "%s", word[2]);
     snprintf(slot->version, sizeof(slot->version), "%s", word[3]);
@@ -747,8 +796,12 @@ void wu_peers_forget_old(wu_peers_t *peers, int64_t now_ms)
 static size_t screen_json(const wu_peer_t *p, int64_t now_ms, char *out, size_t size)
 {
     long ago = (long)((now_ms - p->heard_ms) / 1000);
-    int n = snprintf(out, size, "{\"own\":\"%s\",\"address\":\"%s\",\"board\":\"%s\",\"version\":\"%s\",\"heard\":%ld}",
-                     p->own, p->address, p->board, p->version, ago < 0 ? 0 : ago);
+    char battery[40] = "";
+    if (p->has_battery) {
+        snprintf(battery, sizeof(battery), ",\"battery\":%u,\"charging\":%s", p->battery, p->charging ? "true" : "false");
+    }
+    int n = snprintf(out, size, "{\"own\":\"%s\",\"address\":\"%s\",\"board\":\"%s\",\"version\":\"%s\",\"heard\":%ld%s}",
+                     p->own, p->address, p->board, p->version, ago < 0 ? 0 : ago, battery);
     return n > 0 && (size_t)n < size ? (size_t)n : 0;
 }
 

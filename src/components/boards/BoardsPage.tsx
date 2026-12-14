@@ -277,6 +277,19 @@ function StatusLine({ status }: { status: Status }) {
   return <p className="visually-hidden" aria-live="polite" />
 }
 
+/** At this percent or less a screen says its battery is low (firmware/main/battery_core.h). */
+const BATTERY_LOW = 20
+
+/** A small battery, filled to `percent`. */
+function BatteryMeter({ percent, charging }: { percent: number; charging: boolean }) {
+  const tone = charging ? ' boards-battery--charging' : percent <= BATTERY_LOW ? ' boards-battery--low' : ''
+  return (
+    <span className={`boards-battery${tone}`} aria-hidden="true">
+      <span className="boards-battery__fill" style={{ width: `${percent}%` }} />
+    </span>
+  )
+}
+
 function ScreenRow({
   item,
   latest,
@@ -349,6 +362,16 @@ function ScreenRow({
           <dt>Firmware</dt>
           <dd>{item.version ?? '—'}</dd>
         </div>
+        {typeof item.battery === 'number' ? (
+          <div>
+            <dt>Battery</dt>
+            <dd>
+              <BatteryMeter percent={item.battery} charging={item.charging === true} />
+              {item.battery}%{item.charging ? ', on USB' : item.battery <= BATTERY_LOW ? ', low: charge it soon' : ''}
+              {item.on ? '' : ' when it last answered'}
+            </dd>
+          </div>
+        ) : null}
       </dl>
       {old ? (
         <p className="boards-note" role="note">

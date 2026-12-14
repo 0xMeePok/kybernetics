@@ -123,6 +123,10 @@ bool wu_network_ok(const char *name, const char *password);
 // Wi-Fi's name, its board and its version). Each keeps the screens it heard,
 // with the address the hello came from, so the website can reach any one of
 // them and learn where all the others are (GET /screens).
+// A screen that can read its battery (battery.h) says so straight after, in a
+// hello of its own: "ESPER1-BATTERY ESPER-A1B2C3 87 charging" (or "battery"
+// when it isn't on USB). Screens before 1.31.0 don't know that one and leave
+// it out, and still hear the first.
 #define WU_HELLO_PORT 47019
 #define WU_HELLO_MAX 64        // bytes in a hello, the NUL included
 #define WU_PEERS_MAX 16        // screens kept besides itself
@@ -135,6 +139,9 @@ typedef struct {
     char version[WU_WORD_MAX]; // "1.27.0"
     char address[16];          // "172.20.10.4"
     int64_t heard_ms;
+    bool has_battery;          // it said how its battery is:
+    uint8_t battery;           // percent left
+    bool charging;             // on USB
 } wu_peer_t;
 
 typedef struct {
@@ -145,17 +152,23 @@ typedef struct {
 // Writes this screen's hello into `out`. Returns its length, or 0 if it doesn't fit.
 size_t wu_hello(const char *own, const char *board, const char *version, char *out, size_t size);
 
+// Writes this screen's battery hello into `out` (`percent` 0..100). Returns
+// its length, or 0 if it doesn't fit.
+size_t wu_battery_hello(const char *own, int percent, bool charging, char *out, size_t size);
+
 // Takes a hello of `len` bytes heard from `address`, at `now_ms`. Keeps the
 // screen (or brings it up to date); when the list is full, the one heard
 // longest ago makes room. Ignores anything that isn't a hello, and this
 // screen's own (`self`). Returns 1 for a screen not on the list before, 0 for
-// one already on it, -1 for anything ignored.
+// one already on it, -1 for anything ignored. A battery hello counts only for
+// a screen already on the list.
 int wu_hello_heard(wu_peers_t *peers, const char *hello, size_t len, const char *address, const char *self, int64_t now_ms);
 
 // Takes off the screens not heard for WU_PEER_GONE_MS.
 void wu_peers_forget_old(wu_peers_t *peers, int64_t now_ms);
 
 // The list as JSON for GET /screens, this screen first:
-// {"screens":[{"own":..,"address":..,"board":..,"version":..,"heard":SECONDS_AGO},..]}
+// {"screens":[{"own":..,"address":..,"board":..,"version":..,"heard":SECONDS_AGO},..]},
+// with "battery":PERCENT,"charging":true|false after "heard" for a screen that said.
 // Returns the length, or 0 if it doesn't fit `size`.
 size_t wu_screens_json(const wu_peers_t *peers, const wu_peer_t *self, int64_t now_ms, char *out, size_t size);

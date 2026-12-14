@@ -65,6 +65,12 @@
 #define BOARD_PIN_IMU_SDA   GPIO_NUM_21
 #define BOARD_PIN_IMU_SCL   GPIO_NUM_22
 #define BOARD_PIN_SLEEP_BUTTON GPIO_NUM_35 // pressed = low; the board pulls it up
+// The battery in the board's JST socket, through a 2:1 divider to GPIO 34
+// (ADC1 channel 6), as on LilyGO's T-Display; GPIO 14 switches the divider
+// on, only while reading, so it doesn't drain the battery (battery.h).
+#define BOARD_PIN_BATT_ADC     GPIO_NUM_34
+#define BOARD_PIN_BATT_ADC_EN  GPIO_NUM_14 // high = divider on
+#define BOARD_BATT_DIVIDER     2           // the battery's voltage is twice the pin's
 // Straddling a breadboard the T-Display lies sideways, its screen's top to
 // the left, and the gyro board can only sit square to the breadboard: pins up,
 // VCC right (wiring-t-display-half-gyro.png). That's a quarter turn from the

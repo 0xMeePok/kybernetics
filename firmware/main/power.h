@@ -14,3 +14,8 @@ void power_start(void);
 // Looks at the button, and goes to sleep after a long press (never returns
 // then). Only from the main loop, between frames, without the media lock.
 void power_poll(void);
+
+// Shows `title` and two smaller lines, waits until the button is let go, then
+// sleeps as a long press does (never returns): the battery uses it when it's
+// nearly flat. Only from the main loop, without the media lock.
+void power_sleep(const char *title, const char *line1, const char *line2);

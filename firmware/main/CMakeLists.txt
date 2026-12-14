@@ -1,7 +1,7 @@
 set(srcs "main.c" "screen.c" "test_card.c" "media.c" "media_format.c" "gif_decoder.c"
          "scene.c" "scene_format.c" "shots.c" "shots_core.c" "serial_cmd.c" "usb_port.c" "clock.c" "clock_core.c"
          "imu.c" "imu_core.c" "guess_core.c" "guess_screen.c"
-         "bottle_core.c" "bottle_screen.c" "power.c" "power_core.c")
+         "bottle_core.c" "bottle_screen.c" "power.c" "power_core.c" "battery.c" "battery_core.c")
 set(pages "")
 # The screen's own Wi-Fi (ESPER_WIFI_UPDATE): the page the website talks
 # through, for pictures, commands and signed updates.

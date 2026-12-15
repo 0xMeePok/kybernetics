@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { currentScreenWifi, subscribeScreenWifi, type HeardScreen, type ScreenInfo } from '../flash/screenWifi.ts'
+import { batteryPercent, currentScreenWifi, subscribeScreenWifi, type HeardScreen, type ScreenInfo } from '../flash/screenWifi.ts'
 
 /**
  * Boards: screens that joined one Wi-Fi network together (a phone's hotspot or home Wi-Fi), and
@@ -24,6 +24,12 @@ export type NetworkScreen = {
   length: number | null
   /** Its address on the shared network ("172.20.10.4"), as it said last. */
   address: string
+  /**
+   * Percent left and on USB, as it said last: only boards that read their battery (the T-Display).
+   * While charging the percent is the screen's estimate, and may be missing.
+   */
+  battery?: number | null
+  charging?: boolean | null
 }
 
 /** The screens a send can go to besides the one connected now. */
@@ -117,6 +123,7 @@ export function rememberScreen(info: ScreenInfo, on = true) {
   if (info.network !== 'joined' || !info.address || !info.own) return
   const all = networkScreensNow()
   const old = all.find((screen) => screen.mac === info.own)
+  const battery = batteryPercent(info.battery) ?? null
   const entry: NetworkScreen = {
     mac: info.own,
     name: old?.name ?? info.own,
@@ -128,6 +135,9 @@ export function rememberScreen(info: ScreenInfo, on = true) {
     kind: old?.kind ?? null,
     crc32: old?.crc32 ?? null,
     length: old?.length ?? null,
+    battery,
+    // Charging, a screen may not know its percent yet (player 1.33.0 and newer): then charging alone.
+    charging: typeof info.charging === 'boolean' ? info.charging : battery === null ? null : false,
   }
   if (old && (Object.keys(entry) as (keyof NetworkScreen)[]).every((key) => entry[key] === old[key])) return
   save(old ? all.map((screen) => (screen.mac === entry.mac ? entry : screen)) : [...all, entry])
@@ -140,7 +150,8 @@ export function rememberScreen(info: ScreenInfo, on = true) {
 export function rememberHeardScreens(heard: HeardScreen[]) {
   for (const item of heard) {
     if (!/^ESPER-[0-9A-F]{6}$/.test(item.own) || !item.address) continue
-    rememberScreen({ own: item.own, address: item.address, board: item.board, version: item.version, network: 'joined' } as ScreenInfo, true)
+    const { own, address, board, version, battery, charging } = item
+    rememberScreen({ own, address, board, version, battery, charging, network: 'joined' } as ScreenInfo, true)
   }
 }
 

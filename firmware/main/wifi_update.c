@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "battery.h"
 #include "board.h"
 #include "esp_app_desc.h"
 #include "esp_check.h"
@@ -48,7 +49,7 @@ extern const char update_html_end[] asm("_binary_update_html_end");
 #define BODY_MAX 4096
 #define SIG_LEN 64 // ECDSA P-256: r and s
 #define HELLO_EVERY_US (5LL * 1000 * 1000) // on the network, each screen says hello this often
-#define SCREENS_JSON_MAX 2048
+#define SCREENS_JSON_MAX 3072
 
 static httpd_handle_t s_server;
 static TaskHandle_t s_task;
@@ -200,7 +201,8 @@ static void draw_qr(int y)
 
 void wifi_update_draw_join(void)
 {
-    const int top = 16;
+    // With a battery, its line goes at the top (battery_draw_badge) and the rest moves down.
+    const int top = battery_present() ? BATTERY_BADGE_Y + BATTERY_BADGE_H + 6 : 16;
     wu_line_t lines[5];
     int n = wu_join_lines(s_own_name, s_own_password, BOARD_LCD_WIDTH, top, lines, 5);
     screen_fill_rect(0, 8, BOARD_LCD_WIDTH, top - 8 + WU_JOIN_HEIGHT, WU_BLACK);
@@ -387,13 +389,21 @@ static esp_err_t info(httpd_req_t *req)
     if (from_own_wifi(req)) {
         snprintf(password, sizeof(password), ",\"password\":\"%s\"", s_own_password);
     }
-    char json[448];
+    // The battery, on boards that can read it.
+    // While charging the percent is worked out, and may not be known yet: then "charging" alone.
+    char battery[40] = "";
+    int percent = battery_percent();
+    if (battery_present()) {
+        int n = percent >= 0 ? snprintf(battery, sizeof(battery), ",\"battery\":%d", percent) : 0;
+        snprintf(battery + n, sizeof(battery) - n, ",\"charging\":%s", battery_charging() ? "true" : "false");
+    }
+    char json[488];
     snprintf(json, sizeof(json),
              "{\"firmware\":\"%s\",\"version\":\"%s\",\"board\":\"%s\",\"hostname\":\"%s\",\"own\":\"%s\"%s,"
              "\"screen\":{\"width\":%d,\"height\":%d},\"capacity\":%lu,\"network\":\"%s\",\"networkName\":\"%s\","
-             "\"address\":\"%s\",\"signed\":true}",
+             "\"address\":\"%s\",\"signed\":true%s}",
              ESPER_FIRMWARE_NAME, ESPER_FIRMWARE_VERSION, BOARD_ID, s_hostname, s_own_name, password, BOARD_LCD_WIDTH,
-             BOARD_LCD_HEIGHT, (unsigned long)media_capacity(), net[s_net], ssid, s_address);
+             BOARD_LCD_HEIGHT, (unsigned long)media_capacity(), net[s_net], ssid, s_address, battery);
     cors(req);
     httpd_resp_set_type(req, "application/json");
     httpd_resp_set_hdr(req, "Cache-Control", "no-store");
@@ -410,6 +420,12 @@ static esp_err_t screens(httpd_req_t *req)
     snprintf(self.board, sizeof(self.board), "%s", BOARD_ID);
     snprintf(self.version, sizeof(self.version), "%s", ESPER_FIRMWARE_VERSION);
     snprintf(self.address, sizeof(self.address), "%s", s_net == WU_NET_JOINED ? s_address : "");
+    int percent = battery_percent();
+    if (percent >= 0) {
+        self.has_battery = true;
+        self.battery = (uint8_t)percent;
+        self.charging = battery_charging();
+    }
     char *json = malloc(SCREENS_JSON_MAX);
     if (!json) {
         return reply(req, "503 Service Unavailable", false, "Busy. Try again.");
@@ -888,6 +904,11 @@ static void hello_send(void)
     size_t n = wu_hello(s_own_name, BOARD_ID, ESPER_FIRMWARE_VERSION, text, sizeof(text));
     struct sockaddr_in to = {.sin_family = AF_INET, .sin_port = htons(WU_HELLO_PORT)};
     to.sin_addr.s_addr = ip.ip.addr | ~ip.netmask.addr;
+    if (n) {
+        sendto(s_hello_sock, text, n, 0, (struct sockaddr *)&to, sizeof(to));
+    }
+    // Then how its battery is, if it can say (a hello of its own: see wu_battery_hello).
+    n = wu_battery_hello(s_own_name, battery_percent(), battery_charging(), text, sizeof(text));
     if (n) {
         sendto(s_hello_sock, text, n, 0, (struct sockaddr *)&to, sizeof(to));
     }

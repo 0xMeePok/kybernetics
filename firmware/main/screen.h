@@ -14,6 +14,10 @@ esp_err_t screen_init(void);
 // Turns the backlight on or off.
 void screen_backlight(bool on);
 
+// Before deep sleep: the backlight off (held off while asleep) and the
+// screen's own sleep, where it draws next to nothing. screen_init() wakes it.
+void screen_sleep(void);
+
 // How bright the backlight is when on, 1..100 percent (100 at start).
 void screen_brightness(int percent);
 
@@ -32,6 +36,12 @@ esp_err_t screen_draw(int x, int y, int w, int h, const uint16_t *rgb565);
 // be worked out meanwhile. screen_wait() waits until everything is out.
 esp_err_t screen_draw_queued(int x, int y, int w, int h, const uint16_t *rgb565);
 void screen_wait(void);
+
+// Keeps the top `rows` rows (0: none) for a notice that stays over whatever
+// is drawn, such as the battery's "Battery low" (battery.h): drawing and
+// filling leave them out from now on. To draw the notice itself, set 0, draw
+// it, then set the rows again.
+void screen_keep_top(int rows);
 
 // screen_draw_queued() for a rectangle inside a bigger picture: rows start
 // `stride` pixels apart.

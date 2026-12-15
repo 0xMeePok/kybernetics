@@ -1,6 +1,6 @@
 {
   "name": "ESPER player",
-  "version": "1.29.0",
+  "version": "1.33.0",
   "screen": "1.9",
   "board": "t-display",
   "mediaOffset": 1900544,
@@ -30,9 +30,9 @@
         {
           "path": "esper_player.bin",
           "offset": 65536,
-          "size": 819280,
-          "sha256": "80076a45b98a137ecbb2149f2ef45a9a0e3934ba11e4a1aa9900e569ac2e0506",
-          "signature": "2db653bfd8c9e97f0409a52dc165eb75e97d2d465f522cfc114501e139f65e1eb3aa17e133f172aecc10f8ff81ea3d8b52937486fd3bd505f13fe10e0745af39"
+          "size": 842512,
+          "sha256": "8aee7e7a1a4dcee95178c20e3a398f67b44fd8b6f30e43d7bfeb9efbb66ef800",
+          "signature": "e154690ec34791f643727bf9564d20cc80e04dcfa0f85b98725da3c4c044aa1d71e0c2e465b8699bc1b33293868feadf3f1a770aa9e32843d0e4a1c59f94f698"
         }
       ]
     }

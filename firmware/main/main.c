@@ -12,10 +12,16 @@
 // find the screen again by switching it off and on. Then what was sent shows;
 // before anything has been sent, or if what's stored is damaged, the join card
 // stays.
+// On a T-Display, holding its right button for 2 seconds puts it to sleep
+// until the button is pressed again (power.h). It reads its battery too
+// (battery.h): the join card shows the percent, an orange "BATTERY LOW" strip
+// sits across the top at 20 % or less, and a nearly flat battery puts it to
+// sleep.
 // With several pictures stored one after another (a playlist, see
 // media_format.h), each shows for PLAYLIST_MS, then the next.
 
 #include <stdio.h>
+#include "battery.h"
 #include "board.h"
 #include "esp_check.h"
 #include "esp_log.h"
@@ -26,6 +32,7 @@
 #include "media.h"
 #include "version.h"
 #include "nvs_flash.h"
+#include "power.h"
 #include "screen.h"
 #include "serial_cmd.h"
 #include "test_card.h"
@@ -47,6 +54,8 @@ static const char *TAG = "esper";
 static void wait_until(TickType_t due)
 {
     for (;;) {
+        power_poll(); // a long press of the sleep button (power.h) sleeps from here
+        battery_poll(); // and so does a nearly flat battery (battery.h)
         if (media_has_changed()) {
             return;
         }
@@ -68,6 +77,17 @@ static void wait_until(TickType_t due)
 static int s_index;
 static int s_count;
 
+// The test card and the join card over it, with the battery if it can say.
+static void draw_join_card(void)
+{
+    test_card_draw();
+#if CONFIG_ESPER_WIFI_UPDATE
+    wifi_update_draw_join();
+#endif
+    battery_draw_badge();
+    screen_brightness(100);
+}
+
 static bool show_stored(uint32_t *hold_ms)
 {
     *hold_ms = 0;
@@ -87,11 +107,7 @@ static bool show_stored(uint32_t *hold_ms)
     } else {
         ESP_LOGW(TAG, "stored picture not usable (%s): showing the test card", esp_err_to_name(err));
     }
-    test_card_draw();
-#if CONFIG_ESPER_WIFI_UPDATE
-    wifi_update_draw_join();
-#endif
-    screen_brightness(100);
+    draw_join_card();
     return false;
 }
 
@@ -109,8 +125,10 @@ void app_main(void)
     ESP_ERROR_CHECK(err);
 
     ESP_ERROR_CHECK(screen_init());
+    power_start();
     imu_start(); // before the shot counter opens: it tips with the gyro board if there is one
     ESP_ERROR_CHECK(media_init());
+    battery_start(); // before the join card: it shows the battery
     ESP_LOGI(TAG, "%s %s on a %dx%d screen", ESPER_FIRMWARE_NAME, ESPER_FIRMWARE_VERSION,
              BOARD_LCD_WIDTH, BOARD_LCD_HEIGHT);
     // The website reads this line to check the build matches the board picked there.
@@ -131,9 +149,7 @@ void app_main(void)
 #if CONFIG_ESPER_WIFI_UPDATE
     // The join card first, every start-up: the backlight comes on with it.
     media_lock();
-    test_card_draw();
-    wifi_update_draw_join();
-    screen_brightness(100);
+    draw_join_card();
     media_unlock();
     screen_backlight(true);
     TickType_t join_until = xTaskGetTickCount() + pdMS_TO_TICKS(JOIN_CARD_MS);
@@ -200,13 +216,22 @@ void app_main(void)
             if (media_next_frame(&hold) != ESP_OK) {
                 picture = false;
                 hold = 0;
-                test_card_draw();
-#if CONFIG_ESPER_WIFI_UPDATE
-                wifi_update_draw_join();
-#endif
-                screen_brightness(100);
+                draw_join_card();
             }
+        } else if (!picture && battery_take_changed()) {
+            battery_draw_badge(); // the join card is showing: its battery is new
         }
         media_unlock();
+
+        if (battery_take_uncovered()) {
+            // The "BATTERY LOW" strip went: draw what was under it, from the start.
+            media_lock();
+            if (media_take_changed()) {
+                s_index = 0; // a new picture came meanwhile
+            }
+            picture = show_stored(&hold);
+            media_unlock();
+            drawn_at = item_at = xTaskGetTickCount();
+        }
     }
 }

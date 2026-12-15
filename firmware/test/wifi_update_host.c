@@ -18,6 +18,7 @@
 //                            QR code's rows of 0 and 1, joined by "/"
 //   wifiqr NAME|PASSWORD  -> what a phone's camera reads to join, or "-"
 //   hello OWN|BOARD|VER   -> the hello a screen broadcasts, or "-"
+//   battery OWN|PERCENT|CHARGING -> its battery hello (CHARGING 0 or 1), or "-"
 //   heard MS|ADDRESS|TEXT -> 1 new, 0 known, -1 ignored: a hello heard by this
 //                            screen (ESPER-5E1F00), kept from line to line
 //   forget MS             -> how many are left once the old ones are gone
@@ -161,6 +162,10 @@ int main(void)
             char *p[3];
             char out[WU_HELLO_MAX];
             puts(split(rest, p, 3) == 3 && wu_hello(p[0], p[1], p[2], out, sizeof(out)) ? out : "-");
+        } else if (strncmp(line, "battery ", 8) == 0) {
+            char *p[3];
+            char out[WU_HELLO_MAX];
+            puts(split(rest, p, 3) == 3 && wu_battery_hello(p[0], atoi(p[1]), atoi(p[2]), out, sizeof(out)) ? out : "-");
         } else if (strncmp(line, "heard ", 6) == 0) {
             char *p[3];
             if (split(rest, p, 3) != 3) {

@@ -118,6 +118,44 @@
   background: var(--color-accent);
 }
 
+/* A screen's battery, beside its percent: an outline filled to what's left. */
+.boards-battery {
+  position: relative;
+  display: inline-block;
+  width: 22px;
+  height: 11px;
+  margin-right: 8px;
+  border: 1.5px solid currentColor;
+  border-radius: 2px;
+  vertical-align: -1px;
+}
+
+.boards-battery::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  right: -4px;
+  width: 2px;
+  height: 4px;
+  border-radius: 0 1px 1px 0;
+  background: currentColor;
+}
+
+.boards-battery__fill {
+  position: absolute;
+  inset: 1px auto 1px 1px;
+  max-width: calc(100% - 2px);
+  background: var(--color-ink);
+}
+
+.boards-battery--charging .boards-battery__fill {
+  background: var(--color-accent);
+}
+
+.boards-battery--low .boards-battery__fill {
+  background: var(--color-danger);
+}
+
 .boards-child__rename {
   display: flex;
   flex-wrap: wrap;

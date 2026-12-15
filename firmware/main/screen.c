@@ -50,6 +50,7 @@ static int s_next_buf;           // which buffer the next chunk goes in
 #define BL_FULL (1 << BL_BITS) // on all the time
 static bool s_bl_on;
 static int s_bl_percent = 100;
+static int s_top; // rows kept for a notice (screen_keep_top)
 
 static esp_err_t send(int x, int y, int w, int h, const uint16_t *src, int src_stride);
 
@@ -63,6 +64,8 @@ static bool on_trans_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_d
 
 esp_err_t screen_init(void)
 {
+    // screen_sleep() held the backlight pin low through deep sleep: let it go.
+    gpio_hold_dis(BOARD_LCD_PIN_BL);
     ledc_timer_config_t bl_timer = {
         .speed_mode = BL_MODE,
         .duty_resolution = BL_BITS,
@@ -164,6 +167,22 @@ void screen_brightness(int percent)
     s_bl_percent = percent;
     ESP_LOGI(TAG, "brightness %d%%", percent);
     backlight_apply();
+}
+
+void screen_sleep(void)
+{
+    screen_wait();
+    s_bl_on = false;
+    backlight_apply();
+    ledc_stop(BL_MODE, BL_CHANNEL, 0);
+    esp_lcd_panel_disp_on_off(s_panel, false);
+    esp_lcd_panel_disp_sleep(s_panel, true);
+    // Asleep, the pins let go, and a floating backlight pin can glow: hold it
+    // low until screen_init() starts again.
+    gpio_set_direction(BOARD_LCD_PIN_BL, GPIO_MODE_OUTPUT);
+    gpio_set_level(BOARD_LCD_PIN_BL, 0);
+    gpio_hold_en(BOARD_LCD_PIN_BL);
+    gpio_deep_sleep_hold_en();
 }
 
 static inline uint16_t to_be(uint16_t v)
@@ -347,6 +366,13 @@ esp_err_t screen_fill_rect(int x, int y, int w, int h, uint16_t rgb565)
 {
     ESP_RETURN_ON_FALSE(x >= 0 && y >= 0 && w > 0 && h > 0 && x + w <= BOARD_LCD_WIDTH &&
                         y + h <= BOARD_LCD_HEIGHT, ESP_ERR_INVALID_ARG, TAG, "rect off screen");
+    if (y < s_top) {
+        h -= s_top - y;
+        y = s_top;
+        if (h <= 0) {
+            return ESP_OK;
+        }
+    }
     screen_wait(); // both buffers are about to be refilled
     uint16_t be = to_be(rgb565);
     for (int b = 0; b < 2; b++) {
@@ -383,10 +409,10 @@ esp_err_t screen_draw_queued_stride(int x, int y, int w, int h, const uint16_t *
         w += x;
         x = 0;
     }
-    if (y < 0) {
-        px -= (size_t)y * stride;
-        h += y;
-        y = 0;
+    if (y < s_top) {
+        px += (size_t)(s_top - y) * stride;
+        h -= s_top - y;
+        y = s_top;
     }
     if (x + w > BOARD_LCD_WIDTH) {
         w = BOARD_LCD_WIDTH - x;
@@ -398,4 +424,10 @@ esp_err_t screen_draw_queued_stride(int x, int y, int w, int h, const uint16_t *
         return ESP_OK;
     }
     return DRAW(x, y, w, h, px, stride);
+}
+
+void screen_keep_top(int rows)
+{
+    screen_wait();
+    s_top = rows < 0 ? 0 : rows > BOARD_LCD_HEIGHT ? BOARD_LCD_HEIGHT : rows;
 }

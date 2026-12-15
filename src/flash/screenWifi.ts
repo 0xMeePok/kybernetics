@@ -25,8 +25,19 @@ export const SCREEN_WIFI_VERSION = '1.24.0'
 /** The first player whose screens find each other on a shared network (GET /screens). */
 export const FIND_SCREENS_VERSION = '1.27.0'
 
-/** A screen on the shared network, as another one heard it (GET /screens). */
-export type HeardScreen = { own: string; address: string; board: string; version: string }
+/** The first player that says how its battery is, on boards that can read it (the T-Display). */
+export const BATTERY_VERSION = '1.31.0'
+
+/**
+ * A screen on the shared network, as another one heard it (GET /screens). `battery` (percent left)
+ * and `charging` (on USB) only from a screen that can read its battery.
+ */
+export type HeardScreen = { own: string; address: string; board: string; version: string; battery?: number; charging?: boolean }
+
+/** A battery percent as a screen said it, or undefined if it didn't (or it's not a percent). */
+export function batteryPercent(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 100 ? value : undefined
+}
 
 /** What a screen says about itself (GET /info). */
 export type ScreenInfo = {
@@ -44,6 +55,13 @@ export type ScreenInfo = {
   /** Its address on that network, once joined. */
   address: string
   capacity: number
+  /**
+   * Percent left, on a board that reads its battery (player 1.31.0 and newer). While charging it's
+   * worked out, and missing until the screen has been unplugged once (1.33.0 and newer).
+   */
+  battery?: number
+  /** On USB, charging or charged. */
+  charging?: boolean
 }
 
 export type ScreenWifiProblem = 'blocked' | 'unreachable' | 'closed' | 'failed' | 'old-firmware' | 'other-board'
@@ -282,10 +300,15 @@ export class ScreenWifi {
     try {
       const list = (JSON.parse(reply.text) as { screens?: unknown }).screens
       if (!Array.isArray(list)) return null
-      return list.filter(
-        (item): item is HeardScreen =>
-          typeof item?.own === 'string' && typeof item?.address === 'string' && typeof item?.board === 'string' && typeof item?.version === 'string',
-      )
+      return list
+        .filter(
+          (item): item is HeardScreen =>
+            typeof item?.own === 'string' && typeof item?.address === 'string' && typeof item?.board === 'string' && typeof item?.version === 'string',
+        )
+        .map(({ own, address, board, version, battery, charging }) => {
+          const percent = batteryPercent(battery)
+          return percent === undefined ? { own, address, board, version } : { own, address, board, version, battery: percent, charging: charging === true }
+        })
     } catch {
       return null
     }

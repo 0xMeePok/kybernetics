@@ -56,7 +56,13 @@ static bool s_ready;
 static battery_t s_battery;
 static uint32_t s_due_ms;     // the next reading
 static bool s_settling;       // the divider is on, waiting for the reading
-static bool s_strip;          // the "BATTERY LOW" strip is up
+// The strip across the top (battery_core.h).
+typedef battery_strip_t strip_t;
+#define STRIP_NONE BATTERY_STRIP_NONE
+#define STRIP_LOW BATTERY_STRIP_LOW
+#define STRIP_CHARGING BATTERY_STRIP_CHARGING
+static strip_t s_strip;
+static int s_strip_percent;  // the percent the charging strip's battery shows
 
 // The battery run: how long it has run on battery since it was last unplugged,
 // and its voltage every 5 minutes, kept in NVS so a reset or the sleep button
@@ -352,7 +358,7 @@ static int charge_step(battery_event_t event, uint32_t now)
     return s_battery.percent;
 }
 
-static void show_strip(bool show);
+static void show_strip(strip_t strip);
 
 static void take_reading(uint32_t now)
 {
@@ -392,8 +398,10 @@ static void take_reading(uint32_t now)
     atomic_store(&s_charging, s_battery.charging);
     atomic_store(&s_present, true);
     run_step(event, now);
-    if (s_battery.low != s_strip) {
-        show_strip(s_battery.low);
+    // The charging strip's battery fills as the worked-out percent climbs.
+    strip_t strip = battery_strip(&s_battery);
+    if (strip != s_strip || (strip == STRIP_CHARGING && shown != s_strip_percent)) {
+        show_strip(strip);
     }
     if (event == BATTERY_EMPTY) {
         ESP_LOGW(TAG, "below %d mV for %d s: sleeping to protect the battery", BATTERY_EMPTY_MV,
@@ -526,23 +534,46 @@ static void draw_icon(int x, int y, int w, int h, int percent, uint16_t colour, 
     }
 }
 
-// The "BATTERY LOW" strip, or the rows given back.
-static void show_strip(bool show)
+// The strip across the top of whatever shows: "BATTERY LOW" on amber, or a
+// battery and "CHARGING" on green, the same size. STRIP_NONE gives the rows
+// back, and the main loop draws what was under them.
+static void show_strip(strip_t strip)
 {
     media_lock();
     screen_keep_top(0);
-    if (show) {
+    if (strip == STRIP_LOW) {
         screen_fill_rect(0, 0, BOARD_LCD_WIDTH, BATTERY_LOW_ROWS, AMBER);
 #if CONFIG_ESPER_WIFI_UPDATE
         draw_text("BATTERY LOW", 0, 1, BOARD_LCD_WIDTH, 2, BLACK, AMBER);
 #endif
-        screen_keep_top(BATTERY_LOW_ROWS);
         ESP_LOGW(TAG, "battery low (%d%%): the strip is up", s_battery.percent);
-    } else {
-        atomic_store(&s_uncovered, true); // the main loop draws what was under it
-        ESP_LOGI(TAG, "the battery low strip is down");
+    } else if (strip == STRIP_CHARGING) {
+        // A battery filled as far as the percent says (empty while it can't say), then the word.
+        const int icon_w = 20, icon_h = BATTERY_LOW_ROWS - 4, gap = 6, scale = 2;
+        int percent = battery_percent();
+        screen_fill_rect(0, 0, BOARD_LCD_WIDTH, BATTERY_LOW_ROWS, GREEN);
+#if CONFIG_ESPER_WIFI_UPDATE
+        int text_w = wu_text_width("CHARGING", scale);
+        int x = (BOARD_LCD_WIDTH - (icon_w + 3 + gap) - text_w) / 2;
+#else
+        int x = (BOARD_LCD_WIDTH - icon_w) / 2;
+#endif
+        draw_icon(x, 2, icon_w, icon_h, percent < 0 ? 0 : percent, BLACK, BLACK, GREEN);
+#if CONFIG_ESPER_WIFI_UPDATE
+        draw_text("CHARGING", x + icon_w + 3 + gap, 1, text_w, scale, BLACK, GREEN);
+#endif
+        if (s_strip != STRIP_CHARGING) {
+            ESP_LOGI(TAG, "on USB: the charging strip is up");
+        }
+        s_strip_percent = percent;
     }
-    s_strip = show;
+    if (strip == STRIP_NONE) {
+        atomic_store(&s_uncovered, true); // the main loop draws what was under it
+        ESP_LOGI(TAG, "the strip is down");
+    } else {
+        screen_keep_top(BATTERY_LOW_ROWS);
+    }
+    s_strip = strip;
     media_unlock();
 }
 

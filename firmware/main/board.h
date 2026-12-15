@@ -71,11 +71,13 @@
 #define BOARD_PIN_BATT_ADC     GPIO_NUM_34
 #define BOARD_PIN_BATT_ADC_EN  GPIO_NUM_14 // high = divider on
 #define BOARD_BATT_DIVIDER     2           // the battery's voltage is twice the pin's
-// Straddling a breadboard the T-Display lies sideways, its screen's top to
-// the left, and the gyro board can only sit square to the breadboard: pins up,
-// VCC right (wiring-t-display-half-gyro.png). That's a quarter turn from the
-// screen, which imu.c turns back.
-#define BOARD_IMU_QUARTER_TURN 1
+// The gyro board sits past the screen's top end, chip up like the screen, its
+// pins towards the T-Display and VCC on the left (wiring-t-display-perfboard-
+// gyro.png): square with the screen, so its readings need no turning. On the
+// half breadboard it can only sit a quarter turn round (pins up, VCC right,
+// wiring-t-display-half-gyro.png): build that one with this at 1, and imu.c
+// turns its readings back.
+#define BOARD_IMU_QUARTER_TURN 0
 #else
 #define BOARD_ANTENNA_DB    0   // the DevKits' antennas, which LINK_NEAR_RSSI is set for
 #define BOARD_LCD_SPI_HOST  SPI3_HOST   // "VSPI"; GPIO 18 and 23 are its own fast pins

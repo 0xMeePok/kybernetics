@@ -2,7 +2,8 @@
 // T-Display): every 10 seconds its voltage, averaged and smoothed, becomes a
 // percent (battery_core.h). The join card shows it at the top, with
 // "CHARGING" on USB. At 20 % or less a thin orange "BATTERY LOW" strip sits
-// across the top of whatever shows (screen_keep_top), until it's charging.
+// across the top of whatever shows (screen_keep_top), until it's charging; on
+// USB a green "CHARGING" strip of the same size sits there instead.
 // Below 3.35 V for 30 seconds the board goes to sleep as a long press of its
 // button does (power.h), before the cell is run flat. The website reads it
 // from the screen's Wi-Fi (GET /info, GET /screens).

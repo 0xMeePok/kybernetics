@@ -15,8 +15,8 @@
 // On a T-Display, holding its right button for 2 seconds puts it to sleep
 // until the button is pressed again (power.h). It reads its battery too
 // (battery.h): the join card shows the percent, an orange "BATTERY LOW" strip
-// sits across the top at 20 % or less, and a nearly flat battery puts it to
-// sleep.
+// sits across the top at 20 % or less (a green "CHARGING" one on USB), and a
+// nearly flat battery puts it to sleep.
 // With several pictures stored one after another (a playlist, see
 // media_format.h), each shows for PLAYLIST_MS, then the next.
 
@@ -26,6 +26,7 @@
 #include "esp_check.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
+#include "esp_system.h"
 #include "imu.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -88,6 +89,23 @@ static void draw_join_card(void)
     screen_brightness(100);
 }
 
+static const char *start_reason(esp_reset_reason_t r)
+{
+    switch (r) {
+    // On an ESP32 the reset button and a USB reset look like switching on.
+    case ESP_RST_POWERON:
+    case ESP_RST_EXT: return "switched on, the reset button, or a reset over USB";
+    case ESP_RST_SW: return "restarted by the player (an update or a command)";
+    case ESP_RST_PANIC: return "after a crash";
+    case ESP_RST_INT_WDT:
+    case ESP_RST_TASK_WDT:
+    case ESP_RST_WDT: return "after a watchdog (something hung)";
+    case ESP_RST_DEEPSLEEP: return "woken from sleep";
+    case ESP_RST_BROWNOUT: return "after a brownout (the supply dipped)";
+    default: return "for another reason";
+    }
+}
+
 static bool show_stored(uint32_t *hold_ms)
 {
     *hold_ms = 0;
@@ -133,6 +151,9 @@ void app_main(void)
              BOARD_LCD_WIDTH, BOARD_LCD_HEIGHT);
     // The website reads this line to check the build matches the board picked there.
     ESP_LOGI(TAG, "board %s: %s, BLK GPIO %d", BOARD_ID, BOARD_NAME, BOARD_LCD_PIN_BL);
+    // Why it started: a screen that keeps going back to the join card by
+    // itself is restarting, and this says what restarted it.
+    ESP_LOGI(TAG, "@start %s", start_reason(esp_reset_reason()));
 
     // Listen for the website before drawing: the clock asks it for the time as
     // soon as it is drawn, and the answer comes back within milliseconds.
@@ -224,7 +245,7 @@ void app_main(void)
         media_unlock();
 
         if (battery_take_uncovered()) {
-            // The "BATTERY LOW" strip went: draw what was under it, from the start.
+            // The strip at the top went (low or charging): draw what was under it, from the start.
             media_lock();
             if (media_take_changed()) {
                 s_index = 0; // a new picture came meanwhile

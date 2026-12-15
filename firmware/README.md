@@ -300,8 +300,9 @@ for the board's draw: 3.98 V 80 %, 3.83 V 60 %, 3.73 V 40 %, 3.63 V 20 %,
 start-up shows (the reset button too), has it at the top, above the Wi-Fi
 details: a little battery and the percent, with "CHARGING" on USB. At 20 % or
 less a thin orange "BATTERY LOW" strip sits across the top of the screen over
-whatever shows, until it's charging (`screen_keep_top` in `main/screen.c`
-keeps those rows from everything else). Below 3.35 V for 30 seconds the
+whatever shows, until it's charging; on USB a green strip of the same size
+shows a battery filling and "CHARGING" (1.34.0 and newer) instead
+(`screen_keep_top` in `main/screen.c` keeps those rows from everything else). Below 3.35 V for 30 seconds the
 screen shows "Battery empty" and sleeps as the sleep button does, so the cell isn't run flat; charge it, then
 press the button. On USB the pin reads the charger's supply, not the battery
 (the TENSTAR clone reads 4.5 to 4.8 V, more than a LiPo ever has): above
@@ -334,9 +335,13 @@ ended by "Battery empty"`, then the curve a line an hour, `@run curve 0 min:
 1.32.0 a wobble of the voltage near empty could pass for USB and start the
 count again, so only the last minutes were timed.
 
-It straddles the middle channel with its USB-C off the right end, and the gyro
-board lies over the bottom rails. The picture is
-`wiring-t-display-half-gyro.png` at the top of the repo.
+On a 30 × 70 mm perfboard the T-Display's pins go down the two side columns
+and the gyro board's along a row past the screen's top end, chip up like the
+screen, pins towards the T-Display, VCC on the left. Seven thin wires on the
+back join them: `wiring-t-display-perfboard-gyro.png` at the top of the repo.
+On a half breadboard it straddles the middle channel with its USB-C off the
+right end, and the gyro board lies over the bottom rails
+(`wiring-t-display-half-gyro.png`).
 
 | Gyro board pin | T-Display pin |
 | --- | --- |
@@ -345,11 +350,11 @@ board lies over the bottom rails. The picture is
 | VCC, NCS | 3V |
 | GND, ADO, FSYNC | G |
 
-Lying sideways, the T-Display's screen has its top to the left, and the gyro
-board can only sit square to the breadboard (pins up, VCC on the right): a
-quarter turn from the screen, unlike on the other boards.
-`BOARD_IMU_QUARTER_TURN` in `main/board.h` turns its readings back, so lay it
-as in the picture.
+On the perfboard the gyro board sits square with the screen, as on the other
+boards, and the T-Display build (1.34.0 and newer) expects it that way. On the
+half breadboard it can only sit a quarter turn round (pins up, VCC on the
+right): set `BOARD_IMU_QUARTER_TURN` in `main/board.h` to 1 and build again,
+and it turns the readings back. Either way, lay it as in its picture.
 
 Go by the labels printed on your screen. If its pins are in a different order,
 move the wires to match the labels, not the positions. The pins live in

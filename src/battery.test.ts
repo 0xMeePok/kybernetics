@@ -94,6 +94,16 @@ describe.skipIf(!hasCompiler)('the battery', () => {
     expect(readings(3900, 3980, 3990, 3900, 3960).some((r) => r.charging)).toBe(false)
   })
 
+  it('puts a strip across the top: green CHARGING on USB, amber BATTERY LOW at 20 %, none between', () => {
+    const strips = (...mv: number[]) => {
+      const out = ask(['start', ...mv.flatMap((value, i) => [`read ${value} ${i * 10000}`, 'strip'])])
+      return out.filter((line) => ['none', 'low', 'charging'].includes(line))
+    }
+    expect(strips(4600, 4600, 4100, 4100)).toEqual(['charging', 'charging', 'none', 'none'])
+    expect(strips(3600, 3600, 4600)).toEqual(['low', 'low', 'charging'])
+    expect(ask(['start', 'strip'])).toEqual(['ok', 'none'])
+  })
+
   it('works out the percent while charging: steady to 80 %, then three times slower, never 100 %', () => {
     const at = (start: number, minutes: number, rate = 40) => Number(ask([`estimate ${start} ${minutes} ${rate}`])[0])
     expect([0, 60, 120, 150, 180, 600].map((minutes) => at(0, minutes))).toEqual([0, 40, 80, 86, 93, 99])

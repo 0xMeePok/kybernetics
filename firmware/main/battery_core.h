@@ -52,6 +52,12 @@ battery_event_t battery_reading(battery_t *b, int mv, uint32_t now_ms);
 // The smoothed voltage, mV (0 before a good reading).
 int battery_mv(const battery_t *b);
 
+// The strip across the top of every screen: "BATTERY LOW" (amber) at
+// BATTERY_LOW_PERCENT or less on battery, "CHARGING" (green) on USB, the same
+// size; none otherwise.
+typedef enum { BATTERY_STRIP_NONE, BATTERY_STRIP_LOW, BATTERY_STRIP_CHARGING } battery_strip_t;
+battery_strip_t battery_strip(const battery_t *b);
+
 // ---- While charging ----
 // On USB the pin reads the charger's supply, not the battery, so the percent
 // is worked out: the last one read on battery, plus what the time on USB has

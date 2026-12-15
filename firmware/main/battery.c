@@ -7,6 +7,7 @@
 void battery_start(void) {}
 void battery_poll(void) {}
 int battery_percent(void) { return -1; }
+bool battery_present(void) { return false; }
 bool battery_charging(void) { return false; }
 bool battery_take_changed(void) { return false; }
 bool battery_take_uncovered(void) { return false; }
@@ -83,7 +84,8 @@ static uint32_t s_run_base; // minutes counted before it
 static uint32_t s_run_saved;
 static bool s_was_usb;      // the last reading was on USB
 // Read by the web server's task too.
-static atomic_int s_percent = -1;
+static atomic_int s_percent = -1;   // as shown: read, or worked out while charging
+static atomic_bool s_present;       // a battery is there
 static atomic_bool s_charging;
 static atomic_bool s_changed;
 static atomic_bool s_uncovered;
@@ -219,6 +221,137 @@ static void run_step(battery_event_t event, uint32_t now)
     }
 }
 
+// ---- While charging (battery_core.h) ----
+// On USB the percent is worked out from the last one read on battery and the
+// time on USB. Kept in NVS, so a reset while charging carries on, and a
+// battery that ran flat starts its charge from 0 %.
+#define LEARN_AFTER_MS 60000 // unplugged this long, the reading is the battery's again: learn from it
+#define NO_PERCENT 255
+typedef struct {
+    uint8_t last;     // the percent last read on battery, NO_PERCENT before the first
+    uint8_t start;    // the percent this charge started from
+    uint8_t rate;     // % an hour, learned from the charges before
+    uint8_t on_usb;   // a charge is going
+    uint16_t minutes; // on USB, this charge
+    uint16_t spare;
+} charge_t;
+static charge_t s_charge;
+static bool s_usb_counting;   // counting this boot's time on USB
+static uint32_t s_usb_from, s_usb_base, s_charge_saved;
+static bool s_learn;          // waiting to read the real percent after a charge
+static uint32_t s_unplugged_at;
+static uint8_t s_learn_start;
+static uint16_t s_learn_minutes;
+
+static void charge_save(uint32_t now)
+{
+    s_charge_saved = now;
+    nvs_handle_t h;
+    if (nvs_open("battery", NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    nvs_set_blob(h, "charge", &s_charge, sizeof(s_charge));
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+static void charge_load(void)
+{
+    nvs_handle_t h;
+    size_t size = sizeof(s_charge);
+    bool have = false;
+    if (nvs_open("battery", NVS_READONLY, &h) == ESP_OK) {
+        have = nvs_get_blob(h, "charge", &s_charge, &size) == ESP_OK && size == sizeof(s_charge);
+        nvs_close(h);
+    }
+    if (!have) {
+        s_charge = (charge_t){.last = NO_PERCENT, .start = NO_PERCENT, .rate = BATTERY_RATE_START};
+    }
+    if (s_charge.rate < BATTERY_RATE_MIN || s_charge.rate > BATTERY_RATE_MAX) {
+        s_charge.rate = BATTERY_RATE_START;
+    }
+    if (s_charge.last == NO_PERCENT) {
+        ESP_LOGI(TAG, "@charge charges at %u%% an hour%s; never read on battery yet", s_charge.rate,
+                 have ? "" : " (a guess until a charge is timed)");
+    } else {
+        ESP_LOGI(TAG, "@charge charges at %u%% an hour%s; last on battery %u%%", s_charge.rate,
+                 have ? "" : " (a guess until a charge is timed)", s_charge.last);
+    }
+}
+
+// Keeps the charge up to date with this reading. Returns the percent to show:
+// read on battery, worked out on USB, or -1 on USB with nothing to start from.
+static int charge_step(battery_event_t event, uint32_t now)
+{
+    if (s_battery.charging) {
+        if (!s_usb_counting) {
+            s_usb_counting = true;
+            s_learn = false;
+            s_usb_from = now;
+            if (s_charge.on_usb) {
+                s_usb_base = s_charge.minutes; // reset while charging: carry on
+                if (s_charge.start == NO_PERCENT) {
+                    ESP_LOGI(TAG, "@charge carrying on: %u min, the percent not known yet", s_charge.minutes);
+                } else {
+                    ESP_LOGI(TAG, "@charge carrying on: %u min from %u%%", s_charge.minutes, s_charge.start);
+                }
+            } else {
+                s_charge.on_usb = 1;
+                s_charge.start = s_charge.last;
+                s_charge.minutes = 0;
+                s_usb_base = 0;
+                charge_save(now);
+                if (s_charge.start == NO_PERCENT) {
+                    ESP_LOGI(TAG, "@charge on USB, the percent unknown until it's unplugged once");
+                } else {
+                    ESP_LOGI(TAG, "@charge on USB from %u%%, %u%% an hour", s_charge.start, s_charge.rate);
+                }
+            }
+        }
+        s_charge.minutes = (uint16_t)(s_usb_base + (now - s_usb_from) / 60000);
+        if (now - s_charge_saved >= RUN_SAVE_MS) {
+            charge_save(now);
+        }
+        return s_charge.start == NO_PERCENT ? -1
+                                            : battery_charge_estimate(s_charge.start, s_charge.minutes, s_charge.rate);
+    }
+
+    if (s_usb_counting || s_charge.on_usb) {
+        // Unplugged: in a minute the reading says what the charge put in.
+        if (s_charge.on_usb && s_charge.start != NO_PERCENT) {
+            s_learn = true;
+            s_unplugged_at = now;
+            s_learn_start = s_charge.start;
+            s_learn_minutes = s_charge.minutes;
+        }
+        ESP_LOGI(TAG, "@charge unplugged after %u min on USB", s_charge.minutes);
+        s_usb_counting = false;
+        s_charge.on_usb = 0;
+        s_charge.last = (uint8_t)s_battery.percent;
+        charge_save(now);
+    }
+    if (s_learn && now - s_unplugged_at >= LEARN_AFTER_MS) {
+        s_learn = false;
+        int rate = battery_charge_rate(s_learn_start, s_battery.percent, s_learn_minutes);
+        if (rate > 0) {
+            int was = s_charge.rate;
+            s_charge.rate = (uint8_t)((s_charge.rate + rate + 1) / 2); // halfway to what this charge says
+            ESP_LOGI(TAG, "@charge %u%% -> %d%% in %u min: %d%% an hour; now %u%% an hour (was %d)", s_learn_start,
+                     s_battery.percent, s_learn_minutes, rate, s_charge.rate, was);
+        } else {
+            ESP_LOGI(TAG, "@charge %u%% -> %d%% in %u min: can't tell the rate from that (too short, or full)",
+                     s_learn_start, s_battery.percent, s_learn_minutes);
+        }
+        s_charge.last = (uint8_t)s_battery.percent;
+        charge_save(now);
+    }
+    if (s_charge.last != s_battery.percent && (now - s_charge_saved >= RUN_SAVE_MS || event == BATTERY_EMPTY)) {
+        s_charge.last = (uint8_t)s_battery.percent;
+        charge_save(now);
+    }
+    return s_battery.percent;
+}
+
 static void show_strip(bool show);
 
 static void take_reading(uint32_t now)
@@ -237,15 +370,27 @@ static void take_reading(uint32_t now)
                  BOARD_BATT_DIVIDER, mv);
         return;
     }
-    // Compare `battery` with a multimeter across the battery's leads.
-    ESP_LOGI(TAG, "GPIO %d %d mV x%d = battery %d mV, smoothed %d mV: %d%%%s%s", BOARD_PIN_BATT_ADC, pin,
-             BOARD_BATT_DIVIDER, mv, battery_mv(&s_battery), s_battery.percent,
-             s_battery.charging ? ", on USB" : "", s_battery.low ? ", low" : "");
-    atomic_store(&s_percent, s_battery.percent);
-    atomic_store(&s_charging, s_battery.charging);
-    if (event != BATTERY_NOTHING) {
+    int shown = charge_step(event, now);
+    if (s_battery.charging) {
+        // The pin reads the charger, not the battery: the percent is worked out.
+        if (shown < 0) {
+            ESP_LOGI(TAG, "GPIO %d %d mV x%d = %d mV: on USB, charging, the percent not known yet", BOARD_PIN_BATT_ADC,
+                     pin, BOARD_BATT_DIVIDER, mv);
+        } else {
+            ESP_LOGI(TAG, "GPIO %d %d mV x%d = %d mV: on USB, charging, about %d%% (%u min from %u%%)",
+                     BOARD_PIN_BATT_ADC, pin, BOARD_BATT_DIVIDER, mv, shown, s_charge.minutes, s_charge.start);
+        }
+    } else {
+        // Compare `battery` with a multimeter across the battery's leads.
+        ESP_LOGI(TAG, "GPIO %d %d mV x%d = battery %d mV, smoothed %d mV: %d%%%s", BOARD_PIN_BATT_ADC, pin,
+                 BOARD_BATT_DIVIDER, mv, battery_mv(&s_battery), shown, s_battery.low ? ", low" : "");
+    }
+    if (shown != atomic_load(&s_percent) || s_battery.charging != atomic_load(&s_charging) || event != BATTERY_NOTHING) {
         atomic_store(&s_changed, true);
     }
+    atomic_store(&s_percent, shown);
+    atomic_store(&s_charging, s_battery.charging);
+    atomic_store(&s_present, true);
     run_step(event, now);
     if (s_battery.low != s_strip) {
         show_strip(s_battery.low);
@@ -301,6 +446,7 @@ void battery_start(void)
     s_ready = true;
     battery_init(&s_battery);
     run_load();
+    charge_load();
 
     // The first reading now, so the join card shows it.
     divider(true);
@@ -328,6 +474,11 @@ void battery_poll(void)
 int battery_percent(void)
 {
     return atomic_load(&s_percent);
+}
+
+bool battery_present(void)
+{
+    return atomic_load(&s_present);
 }
 
 bool battery_charging(void)
@@ -397,14 +548,20 @@ static void show_strip(bool show)
 
 void battery_draw_badge(void)
 {
-    int percent = battery_percent();
-    if (percent < 0) {
+    if (!battery_present()) {
         return;
     }
+    int percent = battery_percent();
     bool charging = battery_charging();
     // Across the join card's top, on black: the battery and its percent, centred.
+    // Charging, the percent is worked out; with nothing to work from, just "CHARGING".
     char text[32];
-    snprintf(text, sizeof(text), "%d%%%s", percent, charging ? " CHARGING" : "");
+    if (percent < 0) {
+        snprintf(text, sizeof(text), "CHARGING");
+        percent = 0;
+    } else {
+        snprintf(text, sizeof(text), "%d%%%s", percent, charging ? " CHARGING" : "");
+    }
     const int icon_w = 22, icon_h = BATTERY_BADGE_H, gap = 6, scale = 2;
     screen_fill_rect(0, BATTERY_BADGE_Y, BOARD_LCD_WIDTH, BATTERY_BADGE_H, BLACK);
     uint16_t colour = charging ? GREEN : percent <= BATTERY_LOW_PERCENT ? AMBER : WHITE;

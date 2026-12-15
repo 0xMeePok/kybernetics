@@ -362,12 +362,16 @@ function ScreenRow({
           <dt>Firmware</dt>
           <dd>{item.version ?? '—'}</dd>
         </div>
-        {typeof item.battery === 'number' ? (
+        {typeof item.battery === 'number' || item.charging === true ? (
           <div>
             <dt>Battery</dt>
             <dd>
-              <BatteryMeter percent={item.battery} charging={item.charging === true} />
-              {item.battery}%{item.charging ? ', on USB' : item.battery <= BATTERY_LOW ? ', low: charge it soon' : ''}
+              <BatteryMeter percent={item.battery ?? 0} charging={item.charging === true} />
+              {typeof item.battery !== 'number'
+                ? 'Charging'
+                : item.charging
+                  ? `About ${item.battery}%, charging`
+                  : `${item.battery}%${item.battery <= BATTERY_LOW ? ', low: charge it soon' : ''}`}
               {item.on ? '' : ' when it last answered'}
             </dd>
           </div>

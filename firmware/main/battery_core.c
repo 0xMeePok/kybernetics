@@ -94,3 +94,39 @@ battery_event_t battery_reading(battery_t *b, int mv, uint32_t now_ms)
     }
     return event;
 }
+
+int battery_charge_estimate(int start, uint32_t minutes, int rate)
+{
+    if (rate < BATTERY_RATE_MIN) {
+        rate = BATTERY_RATE_MIN;
+    }
+    // In hundredths of a percent, so short times still count.
+    int64_t p = (int64_t)start * 100;
+    int64_t t = minutes; // left to spend
+    if (p < BATTERY_TAPER_AT * 100) {
+        int64_t gain = t * rate * 100 / 60;
+        if (p + gain <= BATTERY_TAPER_AT * 100) {
+            p += gain;
+            t = 0;
+        } else {
+            t -= (BATTERY_TAPER_AT * 100 - p) * 60 / (rate * 100);
+            p = BATTERY_TAPER_AT * 100;
+        }
+    }
+    p += t * rate * 100 / (60 * BATTERY_TAPER);
+    int percent = (int)(p / 100);
+    return percent > BATTERY_ESTIMATE_MAX ? BATTERY_ESTIMATE_MAX : percent < start ? start : percent;
+}
+
+int battery_charge_rate(int start, int end, uint32_t minutes)
+{
+    if (minutes < BATTERY_LEARN_MIN || end <= start || end >= 98 || start < 0) {
+        return -1;
+    }
+    // The time each part took, in "steady" percent: above the taper it counts BATTERY_TAPER times.
+    int below = (end < BATTERY_TAPER_AT ? end : BATTERY_TAPER_AT) - (start < BATTERY_TAPER_AT ? start : BATTERY_TAPER_AT);
+    int above = (end > BATTERY_TAPER_AT ? end - BATTERY_TAPER_AT : 0) - (start > BATTERY_TAPER_AT ? start - BATTERY_TAPER_AT : 0);
+    int steady = below + above * BATTERY_TAPER;
+    int rate = (int)((steady * 60 + (int)minutes / 2) / (int)minutes);
+    return rate < BATTERY_RATE_MIN ? BATTERY_RATE_MIN : rate > BATTERY_RATE_MAX ? BATTERY_RATE_MAX : rate;
+}

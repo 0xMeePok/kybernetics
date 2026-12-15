@@ -202,7 +202,7 @@ static void draw_qr(int y)
 void wifi_update_draw_join(void)
 {
     // With a battery, its line goes at the top (battery_draw_badge) and the rest moves down.
-    const int top = battery_percent() >= 0 ? BATTERY_BADGE_Y + BATTERY_BADGE_H + 6 : 16;
+    const int top = battery_present() ? BATTERY_BADGE_Y + BATTERY_BADGE_H + 6 : 16;
     wu_line_t lines[5];
     int n = wu_join_lines(s_own_name, s_own_password, BOARD_LCD_WIDTH, top, lines, 5);
     screen_fill_rect(0, 8, BOARD_LCD_WIDTH, top - 8 + WU_JOIN_HEIGHT, WU_BLACK);
@@ -390,11 +390,12 @@ static esp_err_t info(httpd_req_t *req)
         snprintf(password, sizeof(password), ",\"password\":\"%s\"", s_own_password);
     }
     // The battery, on boards that can read it.
+    // While charging the percent is worked out, and may not be known yet: then "charging" alone.
     char battery[40] = "";
     int percent = battery_percent();
-    if (percent >= 0) {
-        snprintf(battery, sizeof(battery), ",\"battery\":%d,\"charging\":%s", percent,
-                 battery_charging() ? "true" : "false");
+    if (battery_present()) {
+        int n = percent >= 0 ? snprintf(battery, sizeof(battery), ",\"battery\":%d", percent) : 0;
+        snprintf(battery + n, sizeof(battery) - n, ",\"charging\":%s", battery_charging() ? "true" : "false");
     }
     char json[488];
     snprintf(json, sizeof(json),

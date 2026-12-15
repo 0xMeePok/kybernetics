@@ -306,7 +306,15 @@ screen shows "Battery empty" and sleeps as the sleep button does, so the cell is
 press the button. On USB the pin reads the charger's supply, not the battery
 (the TENSTAR clone reads 4.5 to 4.8 V, more than a LiPo ever has): above
 4.35 V the player calls that "on USB" (until it's under 4.30 V), never says
-low, and never sleeps for it; the percent says 100 % until it's unplugged. The Boards
+low, and never sleeps for it. Since 1.33.0 the percent while charging is
+worked out instead: the last percent read on battery (kept in NVS, so a reset
+or a battery that ran flat still has it), plus what the time on USB has put
+in, steadily up to 80 % and three times slower after, at most 99 % (only
+unplugging can say 100 %). The rate starts at 40 % an hour; a minute after
+each unplugging the player reads the real percent and moves the rate halfway
+to what that charge showed (`@charge ...` in the log). With nothing to start
+from (the very first charge) it says just "CHARGING". The Boards page shows
+"About 64%, charging". The Boards
 page shows each screen's battery beside it: in `GET /info`, in `GET /screens`,
 and in a second hello on the network, `ESPER1-BATTERY ESPER-A1B2C3 87 battery`,
 that older screens leave out. Every reading goes in the log, such as

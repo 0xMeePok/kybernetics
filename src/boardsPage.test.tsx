@@ -268,9 +268,19 @@ describe('finding every screen through one', () => {
     await mount('/boards')
     await click(button('Look again'), 100)
     // Each screen's own answer is the latest.
-    expect(row(BAR).textContent).toContain('Battery87%, on USB')
+    expect(row(BAR).textContent).toContain('BatteryAbout 87%, charging')
     expect(row(DOOR).textContent).toContain('Battery18%, low: charge it soon')
     expect(row(MAIN).textContent).not.toContain('Battery')
+  })
+
+  it('says a screen is charging when it doesn’t know its percent yet', async () => {
+    localStorage.setItem('kybernetics:network-screens', JSON.stringify([entry(MAIN, MAIN, MAIN_IP)]))
+    fakeScreenWifi(
+      { own: MAIN, network: 'joined', networkName: HOTSPOT, address: MAIN_IP, version: '1.33.0', board: 't-display', charging: true },
+      { address: `http://${MAIN_IP}/` },
+    )
+    await mount('/boards')
+    expect(row(MAIN).textContent).toContain('BatteryCharging')
   })
 
   it('from a new browser, learns them all over one screen’s own Wi-Fi', async () => {

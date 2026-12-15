@@ -94,6 +94,25 @@ describe.skipIf(!hasCompiler)('the battery', () => {
     expect(readings(3900, 3980, 3990, 3900, 3960).some((r) => r.charging)).toBe(false)
   })
 
+  it('works out the percent while charging: steady to 80 %, then three times slower, never 100 %', () => {
+    const at = (start: number, minutes: number, rate = 40) => Number(ask([`estimate ${start} ${minutes} ${rate}`])[0])
+    expect([0, 60, 120, 150, 180, 600].map((minutes) => at(0, minutes))).toEqual([0, 40, 80, 86, 93, 99])
+    expect(at(85, 30)).toBe(91)
+    expect(at(20, 1)).toBe(20)
+    expect(at(50, 30, 60)).toBe(80)
+  })
+
+  it('learns the charging rate from a charge, once unplugged', () => {
+    const rate = (start: number, end: number, minutes: number) => Number(ask([`rate ${start} ${end} ${minutes}`])[0])
+    expect(rate(0, 80, 120)).toBe(40)
+    expect(rate(0, 90, 150)).toBe(44) // 80 steady, then 10 at a third of the speed
+    expect(rate(85, 95, 45)).toBe(40)
+    // What it learns gives back the charge it saw.
+    expect(rate(0, 86, 150)).toBe(39)
+    // It can't tell from a charge that ended full, was too short, or put nothing in.
+    expect([rate(10, 99, 200), rate(10, 50, 10), rate(50, 40, 60)]).toEqual([-1, -1, -1])
+  })
+
   it('keeps counting when the clock wraps round', () => {
     const out = ask(['read 3330 4294960000', 'read 3330 4294970000', 'read 3330 12704', 'read 3330 22704', 'read 3330 32704'])
     expect(out.map((line) => line.split(' ')[0])).toEqual(['low', 'nothing', 'nothing', 'empty', 'empty'])

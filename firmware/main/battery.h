@@ -30,7 +30,13 @@ void battery_start(void);
 // the battery is nearly flat it goes to sleep from here (never returns then).
 void battery_poll(void);
 
-// The percent left, 0..100, or -1 when this board can't say.
+// A battery is there and being read.
+bool battery_present(void);
+
+// The percent left, 0..100, or -1 when this board can't say. On USB it's
+// worked out (the pin reads the charger, not the battery): from the percent
+// before it was plugged in and the time since, at most 99 %, or -1 with
+// nothing to work from (battery_core.h).
 int battery_percent(void);
 
 // On USB: charging, or charged.

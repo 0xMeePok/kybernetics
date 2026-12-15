@@ -24,7 +24,10 @@ export type NetworkScreen = {
   length: number | null
   /** Its address on the shared network ("172.20.10.4"), as it said last. */
   address: string
-  /** Percent left and on USB, as it said last: only boards that read their battery (the T-Display). */
+  /**
+   * Percent left and on USB, as it said last: only boards that read their battery (the T-Display).
+   * While charging the percent is the screen's estimate, and may be missing.
+   */
   battery?: number | null
   charging?: boolean | null
 }
@@ -133,7 +136,8 @@ export function rememberScreen(info: ScreenInfo, on = true) {
     crc32: old?.crc32 ?? null,
     length: old?.length ?? null,
     battery,
-    charging: battery === null ? null : info.charging === true,
+    // Charging, a screen may not know its percent yet (player 1.33.0 and newer): then charging alone.
+    charging: typeof info.charging === 'boolean' ? info.charging : battery === null ? null : false,
   }
   if (old && (Object.keys(entry) as (keyof NetworkScreen)[]).every((key) => entry[key] === old[key])) return
   save(old ? all.map((screen) => (screen.mac === entry.mac ? entry : screen)) : [...all, entry])

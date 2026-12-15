@@ -55,9 +55,12 @@ export type ScreenInfo = {
   /** Its address on that network, once joined. */
   address: string
   capacity: number
-  /** Percent left, on a board that reads its battery (player 1.31.0 and newer). */
+  /**
+   * Percent left, on a board that reads its battery (player 1.31.0 and newer). While charging it's
+   * worked out, and missing until the screen has been unplugged once (1.33.0 and newer).
+   */
   battery?: number
-  /** On USB, charging or charged (with `battery`). */
+  /** On USB, charging or charged. */
   charging?: boolean
 }
 

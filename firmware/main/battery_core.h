@@ -51,3 +51,27 @@ battery_event_t battery_reading(battery_t *b, int mv, uint32_t now_ms);
 
 // The smoothed voltage, mV (0 before a good reading).
 int battery_mv(const battery_t *b);
+
+// ---- While charging ----
+// On USB the pin reads the charger's supply, not the battery, so the percent
+// is worked out: the last one read on battery, plus what the time on USB has
+// put in. Charging goes at a steady rate up to BATTERY_TAPER_AT %, then
+// BATTERY_TAPER times slower (the charger holds 4.2 V and the current falls).
+// The rate is learned from each charge (battery_charge_rate). Only unplugging
+// can say it's full, so the estimate stops at BATTERY_ESTIMATE_MAX.
+#define BATTERY_RATE_START 40   // % an hour, before a charge has been timed
+#define BATTERY_RATE_MIN 5
+#define BATTERY_RATE_MAX 200
+#define BATTERY_TAPER_AT 80
+#define BATTERY_TAPER 3
+#define BATTERY_ESTIMATE_MAX 99
+#define BATTERY_LEARN_MIN 20    // minutes on USB before a charge can teach the rate
+
+// The percent after `minutes` on USB from `start` %, charging at `rate` % an hour.
+int battery_charge_estimate(int start, uint32_t minutes, int rate);
+
+// The rate (% an hour, the same sense as above) that took the battery from
+// `start` % to `end` % (read once unplugged) in `minutes` on USB, or -1 when
+// that charge can't say: too short, no gain, or it ended full (it may have
+// been full a while).
+int battery_charge_rate(int start, int end, uint32_t minutes);

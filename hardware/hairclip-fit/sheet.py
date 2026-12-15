@@ -5,8 +5,8 @@ from PIL import Image, ImageDraw, ImageFont
 HERE = os.path.dirname(os.path.abspath(__file__))
 R = os.path.join(HERE, "renders")
 OPTIONS = [
-    ("option-1-gyro-under-esp32-56x30", "1. The build: gyro under the ESP32 board", ["Headers with two plastics (5 mm) clear the gyro by 1.7 mm", "Backing plate on four M2 x 6 mm standoffs; 28.7 mm in all"]),
-    ("option-2-gyro-by-clip-56x30", "2. Gyro beside the clip, under the battery", ["Standard headers (2.5 mm); clip off-centre on the battery", "11 above + 1.6 board + 11.2 below = 23.8 mm"]),
+    ("option-1-gyro-under-esp32-56x30", "1. The build: gyro under the ESP32 board", ["603040 800 mAh on the plate; 1.9 mm clear of the trimmed joints", "Four M2 x 10 mm standoffs; switch under the far end; 32.7 mm in all"]),
+    ("option-2-gyro-by-clip-56x30", "2. Gyro beside the clip, under the battery", ["Standard headers (2.5 mm); clip off-centre on the battery", "11 above + 1.6 board + 12.2 below = 24.8 mm"]),
 ]
 VIEWS = [("angle", 360), ("side", 220), ("under", 280)]
 COL_W, PAD = 620, 20
@@ -44,7 +44,7 @@ def main():
             im = fitted(os.path.join(R, f"{key}-{view}.png"), COL_W, h)
             sheet.paste(im, (x + (COL_W - im.width) // 2, y + (h - im.height) // 2), im)
             y += h + PAD
-    draw.text((PAD, height - 32), "From above (ESP32 board see-through), the side, and underneath. Battery under the perfboard; hairclip assumed 50 x 10 x 6 mm.",
+    draw.text((PAD, height - 32), "From above (ESP32 board see-through), the side, and underneath. 603040 battery under the perfboard; hairclip assumed 50 x 10 x 6 mm.",
               fill=(90, 90, 90), font=font(16))
     sheet.save(os.path.join(R, "compare.png"))
 

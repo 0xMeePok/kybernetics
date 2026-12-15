@@ -18,8 +18,11 @@ BOARD_T = 1.6
 
 # ---- The parts (from the product dimensions) ----
 ESP = dict(name="TENSTAR ESP32 + 1.14in screen", w=51.5, d=25.0, h=8.5)
-BATT = dict(name="LiPo 503040 3.7V 600mAh", w=42.0, d=30.5, h=5.2)
-GYRO = dict(name="Gyro MPU6050 module", w=21.0, d=16.0, h=3.3)
+# RNABAU 603040: 3.7 V 800 mAh, 40 x 30 x 6 mm with its protection board, bare red and black leads.
+# Drawn with room for the pouch's tolerance, as the 503040 before it was.
+BATT = dict(name="LiPo 603040 3.7V 800mAh", w=42.0, d=30.5, h=6.2)
+# The MPU-9250 / 6500 board (GY-9250): 10 pins along one long edge, no header, so it lies flat.
+GYRO = dict(name="Gyro MPU-9250/6500 board", w=25.5, d=15.5, h=3.0)
 # Not given yet: a typical snap hairclip, "smaller than the perfboard".
 CLIP = dict(name="Hairclip (assumed 50 x 10 x 6)", w=50.0, d=10.0, h=6.0)
 # The ESP32 board stands on two rows of male pin headers soldered into the perfboard. A standard
@@ -34,8 +37,14 @@ HEADER_PINS = 12
 # Under the perfboard: the battery on foam tape against a backing plate (perfboard or 1 mm plastic,
 # the perfboard's size), the two held together at the corners by M2 standoffs and screws, just past
 # the battery's ends. The hairclip is glued or screwed to the plate, not to the battery.
+# The battery is taped to the plate, not to the perfboard: the header pins' solder joints are under
+# the perfboard, trimmed short and covered in kapton tape, and the pouch keeps 1.9 mm clear of them.
 TAPE = dict(name="Double-sided foam tape 0.8 mm", w=38.0, d=26.0, h=0.8)
-STANDOFF = dict(name="M2 standoff 6 mm", w=3.5, d=3.5, h=6.0)
+STANDOFF = dict(name="M2 standoff 10 mm", w=3.5, d=3.5, h=10.0)
+JOINTS = dict(name="Header joints, trimmed, under kapton", w=HEADER_PINS * 2.54, d=2.54, h=1.1)
+# Cuts the battery's red lead. Under the ESP32 board's far end, its lever out past the perfboard.
+# Its block, 3d/slide_switch.wrl, is the C3 build's (gen_c3.py).
+SWITCH = dict(name="Right-angle slide switch MSK-12C02", w=7.0, d=3.5, h=1.5)
 SCREW_HEAD = dict(name="M2 pan head screw", w=3.8, d=3.8, h=1.3)
 PLATE = dict(name="Backing plate 55 x 30 x 1.6", w=55.0, d=30.0, h=1.6)
 
@@ -93,19 +102,27 @@ def models():
             (e["w"] / 2 - 3.5, 0, 1.5, 7.5, 9.0, 3.2, "usb"),
         ],
         # The pouch, with the yellow tape over its protection board at the wire end.
-        "lipo_503040": [
+        "lipo_603040": [
             (0, 0, 0, b["w"] - 5, b["d"], b["h"], "batt"),
             (b["w"] / 2 - 2.5, 0, 0, 5.0, b["d"] - 2, b["h"] - 0.6, "batt_tape"),
         ],
-        "gyro_mpu6050": [
+        # Laid as the firmware expects (BOARD_IMU_QUARTER_TURN): chip up, its ten pins along the edge
+        # towards -Y (the ESP32 board's 3V 36 37 row), VCC at +X (the USB-C end).
+        "gyro_mpu6500": [
             (0, 0, 0, g["w"], g["d"], 1.6, "gyro_pcb"),
-            (0, 0, 1.6, 4.0, 4.0, 0.9, "chip"),
-            (g["w"] / 2 - 4, 0, 1.6, 2.0, 3.0, g["h"] - 1.6, "chip"),
+            (0, 1.5, 1.6, 3.0, 3.0, 0.9, "chip"),
+            (g["w"] / 2 - 5, 3.5, 1.6, 2.0, 3.0, g["h"] - 1.6, "chip"),
+            *[((i - 4.5) * PITCH, -g["d"] / 2 + 1.3, 1.6, 1.4, 1.4, 0.1, "pin") for i in range(10)],
         ],
+        "header_joints": [(0, 0, 0, JOINTS["w"], JOINTS["d"], JOINTS["h"], "tape")],
+        # Layout 1's headers: two plastics, the pins cut to 1 mm under the perfboard.
+        "header_x2_trimmed": [(0, 0, 0, HEADER_PINS * PITCH, PITCH, 2 * HEADER_PLASTIC, "plastic")]
+        + [((i - (HEADER_PINS - 1) / 2) * PITCH, 0, -BOARD_T - 1.0, 0.64, 0.64, BOARD_T + 1.0 + 2 * HEADER_PLASTIC + 2.0, "pin")
+           for i in range(HEADER_PINS)],
         **{f"header_x{n}": [(0, 0, 0, HEADER_PINS * PITCH, PITCH, n * HEADER_PLASTIC, "plastic")]
            + [((i - (HEADER_PINS - 1) / 2) * PITCH, 0, -BOARD_T - 3.0, 0.64, 0.64, BOARD_T + 3.0 + n * HEADER_PLASTIC + 2.0, "pin")
               for i in range(HEADER_PINS)] for n in (1, 2)},
-        "standoff": [(0, 0, 0, STANDOFF["w"], STANDOFF["d"], STANDOFF["h"], "brass")],
+        "standoff_m2x10": [(0, 0, 0, STANDOFF["w"], STANDOFF["d"], STANDOFF["h"], "brass")],
         "screw_head": [(0, 0, 0, SCREW_HEAD["w"], SCREW_HEAD["d"], SCREW_HEAD["h"], "steel")],
         "plate": [(0, 0, 0, PLATE["w"], PLATE["d"], PLATE["h"], "plate")],
         "foam_tape": [(0, 0, 0, TAPE["w"], TAPE["d"], TAPE["h"], "tape")],
@@ -222,7 +239,7 @@ def board_file(opt):
 """
 
 
-def corners(bw, bd, cols, rows):
+def corners(bw, bd, cols, rows, under_level=3):
     """Standoffs in the corner holes past the battery's ends (drilled out to 2.2 mm), a screw head
     on top of the perfboard (under the ESP32 board) and under the plate for each: the second hole in
     from each end and each long edge."""
@@ -231,9 +248,9 @@ def corners(bw, bd, cols, rows):
     out = []
     for n, (x, y) in enumerate([(x, y) for x in xs for y in ys], 1):
         out += [
-            dict(ref=f"SO{n}", part=STANDOFF, model="standoff", x=x, y=y, z0=0, side="under", level=0),
+            dict(ref=f"SO{n}", part=STANDOFF, model="standoff_m2x10", x=x, y=y, z0=0, side="under", level=0),
             dict(ref=f"SH{n}", part=SCREW_HEAD, model="screw_head", x=x, y=y, z0=0, side="top", level=0),
-            dict(ref=f"SB{n}", part=SCREW_HEAD, model="screw_head", x=x, y=y, z0=STANDOFF["h"] + PLATE["h"], side="under", level=3),
+            dict(ref=f"SB{n}", part=SCREW_HEAD, model="screw_head", x=x, y=y, z0=STANDOFF["h"] + PLATE["h"], side="under", level=under_level),
         ]
     return out
 
@@ -250,26 +267,30 @@ def options():
     out = []
 
     # 1, the build: the gyro on the perfboard between the header rows, under the ESP32 board. One
-    # header plastic (2.5 mm) is lower than the gyro (3.3 mm), so the headers carry two.
+    # header plastic (2.5 mm) is lower than the gyro (3 mm), so the headers carry two.
     h2 = header(2)
     rows_y = (bd / 2 - HEADER_ROWS_APART / 2, bd / 2 + HEADER_ROWS_APART / 2)
     out.append(dict(
         key="option-1-gyro-under-esp32-56x30", title="1. Gyro under the ESP32 board, battery under the perfboard",
         board=(bw, bd), holes=(cols, rows),
         parts=[
-            dict(ref="U2", part=g, model="gyro_mpu6050", x=bw / 2, y=bd / 2, z0=0, side="top", level=0),
-            dict(ref="J1", part=h2, model="header_x2", x=bw / 2, y=rows_y[0], z0=0, side="top", level=0),
-            dict(ref="J2", part=h2, model="header_x2", x=bw / 2, y=rows_y[1], z0=0, side="top", level=0),
+            dict(ref="U2", part=g, model="gyro_mpu6500", x=bw / 2, y=bd / 2, z0=0, side="top", level=0),
+            dict(ref="J1", part=h2, model="header_x2_trimmed", x=bw / 2, y=rows_y[0], z0=0, side="top", level=0),
+            dict(ref="J2", part=h2, model="header_x2_trimmed", x=bw / 2, y=rows_y[1], z0=0, side="top", level=0),
+            dict(ref="SW1", part=SWITCH, model="slide_switch", x=0.4 + SWITCH["d"] / 2, y=bd / 2, z0=0, side="top", level=0, rot=270),
             dict(ref="U1", part=e, model="esp32_tdisplay", x=bw / 2, y=bd / 2, z0=h2["h"], side="top", level=1),
-            dict(ref="BT1", part=b, model="lipo_503040", x=bw / 2, y=bd / 2, z0=0, side="under", level=0),
-            dict(ref="TP1", part=TAPE, model="foam_tape", x=bw / 2, y=bd / 2, z0=b["h"], side="under", level=1),
-            dict(ref="PL1", part=PLATE, model="plate", x=bw / 2, y=bd / 2, z0=STANDOFF["h"], side="under", level=2),
-            dict(ref="CLIP1", part=c, model="hairclip", x=bw / 2, y=bd / 2, z0=STANDOFF["h"] + PLATE["h"], side="under", level=3),
-            *corners(bw, bd, cols, rows),
+            dict(ref="JT1", part=JOINTS, model="header_joints", x=bw / 2, y=rows_y[0], z0=0, side="under", level=0),
+            dict(ref="JT2", part=JOINTS, model="header_joints", x=bw / 2, y=rows_y[1], z0=0, side="under", level=0),
+            dict(ref="BT1", part=b, model="lipo_603040", x=bw / 2, y=bd / 2, z0=STANDOFF["h"] - TAPE["h"] - b["h"], side="under", level=1),
+            dict(ref="TP1", part=TAPE, model="foam_tape", x=bw / 2, y=bd / 2, z0=STANDOFF["h"] - TAPE["h"], side="under", level=2),
+            dict(ref="PL1", part=PLATE, model="plate", x=bw / 2, y=bd / 2, z0=STANDOFF["h"], side="under", level=3),
+            dict(ref="CLIP1", part=c, model="hairclip", x=bw / 2, y=bd / 2, z0=STANDOFF["h"] + PLATE["h"], side="under", level=4),
+            *corners(bw, bd, cols, rows, under_level=4),
         ],
-        notes=["Option 1 (the build): ESP32 board on its pin headers with two plastics each (5 mm), 1.7 mm over",
-               "the gyro between the rows. Under the perfboard: the battery on foam tape against a backing plate,",
-               "held by four M2 x 6 mm standoffs at the corners; the hairclip glued or screwed to the plate."],
+        notes=["Option 1 (the build): ESP32 board on its pin headers with two plastics each (5 mm), over the gyro",
+               "between the rows; the slide switch under its far end, lever out past the perfboard. Under the perfboard:",
+               "the header joints trimmed and under kapton, then the 603040 battery on foam tape on a backing plate, held",
+               "by four M2 x 10 mm standoffs at the corners; the hairclip glued or screwed to the plate."],
     ))
 
     # 2: the ESP32 board flat on the perfboard; the gyro under the battery, beside the clip.
@@ -280,8 +301,8 @@ def options():
             dict(ref="J1", part=header(1), model="header_x1", x=bw / 2, y=rows_y[0], z0=0, side="top", level=0),
             dict(ref="J2", part=header(1), model="header_x1", x=bw / 2, y=rows_y[1], z0=0, side="top", level=0),
             dict(ref="U1", part=e, model="esp32_tdisplay", x=bw / 2, y=bd / 2, z0=HEADER_PLASTIC, side="top", level=1),
-            dict(ref="BT1", part=b, model="lipo_503040", x=bw / 2, y=bd / 2, z0=0, side="under", level=0),
-            dict(ref="U2", part=g, model="gyro_mpu6050", x=bw / 2, y=bd - 1.0 - g["d"] / 2, z0=b["h"], side="under", level=1),
+            dict(ref="BT1", part=b, model="lipo_603040", x=bw / 2, y=bd / 2, z0=0, side="under", level=0),
+            dict(ref="U2", part=g, model="gyro_mpu6500", x=bw / 2, y=bd - 1.0 - g["d"] / 2, z0=b["h"], side="under", level=1),
             dict(ref="CLIP1", part=c, model="hairclip", x=bw / 2, y=1.0 + c["d"] / 2, z0=b["h"], side="under", level=1),
         ],
         notes=["Option 2: ESP32 board on standard headers (2.5 mm); battery under the perfboard; gyro and clip side by side",
@@ -340,8 +361,13 @@ def report(opt):
                         lines.append(f"  {p['ref']} clears {q['ref']} by {gap:.1f} mm" if gap > 0 else
                                      f"  CLASH: {p['ref']} sits {-gap:.1f} mm into {q['ref']}")
                 held = sum(overlap(box_of(p), box_of(q)) for q in base) / area(p)
-                names = " and ".join(q["ref"] for q in base) or "nothing"
-                lines.append(f"  {p['ref']} rests on {names}, under {held * 100:.0f}% of its area")
+                if base:
+                    names = " and ".join(q["ref"] for q in base)
+                    lines.append(f"  {p['ref']} rests on {names}, under {held * 100:.0f}% of its area")
+                else:
+                    below = [q["ref"] for q in parts if q["side"] == side and abs(q["z0"] - p["z0"] - p["part"]["h"]) < 0.05
+                             and overlap(box_of(p), box_of(q))]
+                    lines.append(f"  {p['ref']} is held by {' and '.join(below) or 'nothing'} under it, clear of what's above")
     esp = next(p for p in parts if p["ref"] == "U1")
     gyro = next(p for p in parts if p["ref"] == "U2")
     if gyro["side"] == "top":

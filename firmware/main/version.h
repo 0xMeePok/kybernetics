@@ -3,4 +3,4 @@
 #pragma once
 
 #define ESPER_FIRMWARE_NAME "ESPER player"
-#define ESPER_FIRMWARE_VERSION "1.31.0"
+#define ESPER_FIRMWARE_VERSION "1.32.0"

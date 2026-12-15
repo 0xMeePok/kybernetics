@@ -12,10 +12,12 @@
 #define BATTERY_EMPTY_MS 30000   // ... for this long, sleep to protect the cell
 #define BATTERY_LOW_PERCENT 20   // this or under, "Battery low"
 #define BATTERY_LOW_CLEAR 25     // and that stays until it's back to this, or charging
-#define BATTERY_USB_MV 4250      // a LiPo never rests this high: USB is feeding the charger
-#define BATTERY_STEP_MV 60       // a jump this big between readings: USB plugged in or out
-#define BATTERY_RISE_MV 15       // risen this much over BATTERY_TREND readings: charging
-#define BATTERY_TREND 18         // readings looked back over (3 minutes)
+// On USB the T-Display's pin reads the charger's supply, 4.5 to 4.8 V, not the
+// battery: a LiPo never gets above 4.2 V. So above BATTERY_USB_MV it's on USB,
+// and it's on battery again below BATTERY_USB_OFF_MV.
+#define BATTERY_USB_MV 4350
+#define BATTERY_USB_OFF_MV 4300
+#define BATTERY_SNAP_MV 150      // a jump this big (USB in or out): the smoothing starts again from it
 #define BATTERY_MIN_MV 2800      // outside these, no battery is wired to the pin
 #define BATTERY_MAX_MV 5500      // (or the divider isn't there): say nothing. On USB it reads up to ~4.75 V
 
@@ -25,8 +27,6 @@ typedef struct {
     int percent;                   // as shown, with hysteresis
     bool charging;                 // on USB: charging, or charged
     bool low;                      // "Battery low" showing
-    int32_t trend[BATTERY_TREND];  // smoothed mV of the last readings, oldest first
-    int trend_count;
     bool empty_since_set;
     uint32_t empty_since;          // when it first read below BATTERY_EMPTY_MV (ms)
 } battery_t;
@@ -40,8 +40,9 @@ typedef enum {
 
 void battery_init(battery_t *b);
 
-// The percent a LiPo at rest at `mv` has left: 4200 mV is 100, 3400 and below
-// is 0, in straight lines between the points of the table in battery_core.c.
+// The percent left when the board, running, reads `mv`: 4120 mV is 100, 3380
+// and below is 0, in straight lines between the points of the table in
+// battery_core.c.
 int battery_percent_for(int mv);
 
 // One reading (`mv`, the battery's voltage: the divider's already undone) at

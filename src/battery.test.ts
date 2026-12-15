@@ -32,8 +32,10 @@ function readings(...mv: number[]): Reading[] {
 }
 
 describe.skipIf(!hasCompiler)('the battery', () => {
-  it('turns a LiPo’s voltage into what it has left', () => {
-    const at = [4300, 4200, 4100, 4000, 3925, 3850, 3750, 3650, 3575, 3500, 3450, 3400, 3200]
+  it('turns the voltage the running board reads into what the battery has left', () => {
+    // 4.12 V is a full battery running the board (measured: 4.14 V on its own); the rest of a LiPo's
+    // curve is 20 mV lower than at rest, for the board's draw.
+    const at = [4200, 4120, 4050, 3980, 3905, 3830, 3730, 3630, 3555, 3480, 3430, 3380, 3200]
     expect(ask(at.map((mv) => `percent ${mv}`)).map(Number)).toEqual([100, 100, 90, 80, 70, 60, 40, 20, 13, 5, 3, 0, 0])
   })
 
@@ -45,16 +47,16 @@ describe.skipIf(!hasCompiler)('the battery', () => {
   it('smooths the readings, and leaves out moves of one percent', () => {
     const out = readings(3900, 3940, 3910, 3895, 3880, 3860)
     expect(out.map((r) => r.mv)).toEqual([3900, 3910, 3910, 3906, 3900, 3890])
-    expect(out.map((r) => r.percent)).toEqual([67, 67, 67, 67, 67, 65])
-    expect(out.map((r) => r.event)).toEqual(['changed', 'nothing', 'nothing', 'nothing', 'nothing', 'changed'])
+    expect(out.map((r) => r.percent)).toEqual([69, 71, 71, 71, 69, 69])
+    expect(out.map((r) => r.event)).toEqual(['changed', 'changed', 'nothing', 'nothing', 'changed', 'nothing'])
   })
 
-  it('says "Battery low" once at 20 %, until it is charging', () => {
-    const out = readings(3680, 3660, 3645, 3640, 3635, 3630, 3720)
-    expect(out.map((r) => r.percent)).toEqual([26, 26, 24, 22, 22, 20, 34])
-    expect(out.map((r) => r.event)).toEqual(['changed', 'nothing', 'changed', 'changed', 'nothing', 'low', 'changed'])
-    expect(out.map((r) => r.low)).toEqual([false, false, false, false, false, true, false])
-    expect(out.at(-1)?.charging).toBe(true) // jumped up: plugged in
+  it('says "Battery low" once at 20 %, until it is on USB', () => {
+    const out = readings(3660, 3640, 3625, 3615, 3610, 3600, 4520)
+    expect(out.map((r) => r.percent)).toEqual([26, 26, 24, 22, 20, 20, 100])
+    expect(out.map((r) => r.event)).toEqual(['changed', 'nothing', 'changed', 'changed', 'low', 'nothing', 'changed'])
+    expect(out.map((r) => r.low)).toEqual([false, false, false, false, true, true, false])
+    expect(out.at(-1)?.charging).toBe(true)
   })
 
   it('sleeps after 30 s below 3.35 V, not before, and starts the count again if it comes back up', () => {
@@ -65,28 +67,31 @@ describe.skipIf(!hasCompiler)('the battery', () => {
   })
 
   it('never sleeps or says low while on USB', () => {
-    const out = readings(3340, 3420, 3420, 3420, 3420, 3420, 3420)
+    const out = readings(3340, 4520, 4520, 4520, 4520, 4520, 4520)
     expect(out.map((r) => r.charging)).toEqual([false, true, true, true, true, true, true])
     expect(out.some((r) => r.event === 'empty')).toBe(false)
     expect(out.at(-1)?.low).toBe(false)
   })
 
-  it('knows USB is in when the reading jumps or stays above 4.25 V, and out when it drops', () => {
-    expect(readings(4300)[0].charging).toBe(true)
-    // A T-Display on USB reads up to about 4.75 V (its first reading after a reset, 4734 mV).
-    expect(readings(4734)[0]).toMatchObject({ event: 'changed', percent: 100, charging: true })
-    // Then it settles at about 4.57 V: still on USB.
+  it('is on USB above 4.35 V, where a LiPo never is, until it reads under 4.30 V', () => {
+    expect(readings(4400)[0].charging).toBe(true)
+    expect(readings(4200)[0].charging).toBe(false)
+    // A T-Display on USB reads up to about 4.75 V just after a reset, then about 4.57 V.
     expect(readings(4742, 4570, 4564).map((r) => r.charging)).toEqual([true, true, true])
-    expect(readings(3900, 3980, 3990, 3900).map((r) => r.charging)).toEqual([false, true, true, false])
+    expect(readings(4520, 4320, 4290).map((r) => r.charging)).toEqual([true, true, false])
+    // Unplugged with a full battery: straight to 4.12 V, 100 %.
+    expect(readings(4570, 4120, 4118).map((r) => [r.charging, r.mv, r.percent])).toEqual([
+      [true, 4570, 100],
+      [false, 4120, 100],
+      [false, 4120, 100],
+    ])
   })
 
-  it('knows it is charging when the voltage climbs steadily for 3 minutes', () => {
-    const climbing = Array.from({ length: 20 }, (_, i) => 3800 + i)
-    const out = readings(...climbing)
-    expect(out.slice(0, 17).some((r) => r.charging)).toBe(false)
-    expect(out.at(-1)?.charging).toBe(true)
-    // Running down, it never does.
-    expect(readings(...Array.from({ length: 30 }, (_, i) => 3800 - i)).some((r) => r.charging)).toBe(false)
+  it('never takes the wobble of a nearly flat battery for USB (it ended a timed run early)', () => {
+    const out = readings(3420, 3360, 3440, 3380, 3450, 3390)
+    expect(out.some((r) => r.charging)).toBe(false)
+    // Jumps up and down of 60 to 90 mV between readings, as under the stress load.
+    expect(readings(3900, 3980, 3990, 3900, 3960).some((r) => r.charging)).toBe(false)
   })
 
   it('keeps counting when the clock wraps round', () => {

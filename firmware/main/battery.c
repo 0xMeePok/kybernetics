@@ -58,15 +58,21 @@ static bool s_settling;       // the divider is on, waiting for the reading
 static bool s_strip;          // the "BATTERY LOW" strip is up
 
 // The battery run: how long it has run on battery since it was last unplugged,
-// kept in NVS so a reset or the sleep button doesn't lose it, and read back
-// in the log at start-up (how long a charge lasts).
-#define RUN_SAVE_MS (5 * 60 * 1000) // saved this often while running on battery
+// and its voltage every 5 minutes, kept in NVS so a reset or the sleep button
+// doesn't lose it, and read back in the log at start-up (how long a charge
+// lasts, and the curve it ran down). A save takes a few milliseconds every 5
+// minutes: next to nothing beside the screen and Wi-Fi.
+#define RUN_SAVE_MS (5 * 60 * 1000) // saved, and a point of the curve, this often while on battery
+#define RUN_POINTS 144              // 12 hours of points
+#define RUN_PER_LINE 12             // points on each line of the log
 typedef struct {
     uint32_t minutes;   // on battery, awake
     uint16_t start_mv;  // smoothed, when it was unplugged
     uint16_t last_mv;   // smoothed, when last saved
     uint8_t ended;      // RUN_* below
-    uint8_t spare[3];
+    uint8_t spare;
+    uint16_t points;    // in `curve`
+    uint16_t curve[RUN_POINTS]; // smoothed mV: at the start, then every RUN_SAVE_MS
 } run_t;
 enum { RUN_GOING = 0, RUN_EMPTY = 1, RUN_USB = 2 };
 static run_t s_run;
@@ -139,6 +145,24 @@ static void run_load(void)
     ESP_LOGI(TAG, "@run last battery run: %lu min (%luh %02lum) on battery, %u -> %u mV, %s",
              (unsigned long)s_run.minutes, (unsigned long)s_run.minutes / 60, (unsigned long)s_run.minutes % 60,
              s_run.start_mv, s_run.last_mv, s_run.ended <= RUN_USB ? how[s_run.ended] : "?");
+    // The curve, a line of the log for each hour: "@run curve 60 min: 3990 3981 ..." (mV, 5 min apart).
+    int points = s_run.points < RUN_POINTS ? s_run.points : RUN_POINTS;
+    for (int i = 0; i < points; i += RUN_PER_LINE) {
+        char line[RUN_PER_LINE * 6 + 1];
+        int at = 0;
+        for (int j = i; j < points && j < i + RUN_PER_LINE; j++) {
+            at += snprintf(line + at, sizeof(line) - at, " %u", s_run.curve[j]);
+        }
+        ESP_LOGI(TAG, "@run curve %d min:%s", i * (RUN_SAVE_MS / 60000), line);
+    }
+}
+
+// Adds a point to the curve, if there's room.
+static void run_point(uint16_t mv)
+{
+    if (s_run.points < RUN_POINTS) {
+        s_run.curve[s_run.points++] = mv;
+    }
 }
 
 // Keeps the run up to date with this reading: starts one when unplugged,
@@ -163,6 +187,7 @@ static void run_step(battery_event_t event, uint32_t now)
         if (s_was_usb || !s_have_run) {
             // Unplugged (or the first run ever): a new run.
             s_run = (run_t){.start_mv = mv, .last_mv = mv, .ended = RUN_GOING};
+            run_point(mv);
             s_have_run = true;
             s_run_base = 0;
             ESP_LOGI(TAG, "@run on battery from %u mV: counting", mv);
@@ -183,11 +208,13 @@ static void run_step(battery_event_t event, uint32_t now)
     if (event == BATTERY_EMPTY) {
         s_run.ended = RUN_EMPTY;
         s_running = false;
+        run_point(mv); // the end, wherever it falls
         run_save();
         ESP_LOGW(TAG, "@run empty after %lu min (%luh %02lum) on battery, from %u mV", (unsigned long)s_run.minutes,
                  (unsigned long)s_run.minutes / 60, (unsigned long)s_run.minutes % 60, s_run.start_mv);
     } else if (now - s_run_saved >= RUN_SAVE_MS) {
-        s_run_saved = now;
+        s_run_saved += RUN_SAVE_MS; // on the 5-minute marks, however late the reading
+        run_point(mv);
         run_save();
     }
 }

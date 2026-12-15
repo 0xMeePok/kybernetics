@@ -290,18 +290,23 @@ socket, the player reads it every 10 seconds on GPIO 34 (ADC1 channel 6),
 through the board's 2:1 divider, which GPIO 14 switches on only while it
 reads. That's LilyGO's T-Display wiring, and TENSTAR's clone has it too; if
 nothing is on GPIO 34 the player says nothing about a battery. Sixteen samples make a
-reading, smoothed over the last few, then a LiPo table makes it a percent
-(4.20 V 100 %, 4.00 V 80 %, 3.85 V 60 %, 3.75 V 40 %, 3.65 V 20 %, 3.50 V 5 %,
-3.40 V and below 0 %, straight lines between). The join card, which every
+reading, smoothed over the last few, then a table makes it a percent. Since
+1.32.0 the table is for the voltage the running board reads, measured on the
+hairclip's RNABAU 603040 charged full: 4.14 V on its own, 4.12 V running the
+T-Display. So 4.12 V is 100 %, and below that a LiPo's usual curve 20 mV lower
+for the board's draw: 3.98 V 80 %, 3.83 V 60 %, 3.73 V 40 %, 3.63 V 20 %,
+3.48 V 5 %, 3.38 V and below 0 %, straight lines between
+(`hardware/battery-runs.xlsx` works it out). The join card, which every
 start-up shows (the reset button too), has it at the top, above the Wi-Fi
 details: a little battery and the percent, with "CHARGING" on USB. At 20 % or
 less a thin orange "BATTERY LOW" strip sits across the top of the screen over
 whatever shows, until it's charging (`screen_keep_top` in `main/screen.c`
 keeps those rows from everything else). Below 3.35 V for 30 seconds the
 screen shows "Battery empty" and sleeps as the sleep button does, so the cell isn't run flat; charge it, then
-press the button. On USB the battery reads high (the TENSTAR clone reads about
-4.57 V, 4.75 V just after start-up; or a jump up, or a steady climb): the player calls that "on USB", never says low, and never
-sleeps for it; the percent then reads high until it's unplugged. The Boards
+press the button. On USB the pin reads the charger's supply, not the battery
+(the TENSTAR clone reads 4.5 to 4.8 V, more than a LiPo ever has): above
+4.35 V the player calls that "on USB" (until it's under 4.30 V), never says
+low, and never sleeps for it; the percent says 100 % until it's unplugged. The Boards
 page shows each screen's battery beside it: in `GET /info`, in `GET /screens`,
 and in a second hello on the network, `ESPER1-BATTERY ESPER-A1B2C3 87 battery`,
 that older screens leave out. Every reading goes in the log, such as
@@ -311,11 +316,15 @@ that older screens leave out. Every reading goes in the log, such as
 `main/battery.c`.
 
 To time a charge, unplug USB and leave it running. The player counts the
-minutes it's awake on battery from the moment it's unplugged, saves them every
-5 minutes (a reset or the sleep button carries on the count), and stops at
-"Battery empty" or when USB goes back in. Its next start-up says how it went
-in the log: `battery: @run last battery run: 312 min (5h 12m) on battery,
-4134 -> 3349 mV, ended by "Battery empty"`.
+minutes it's awake on battery from the moment it's unplugged, and every 5
+minutes saves them with the voltage then (a reset or the sleep button carries
+on the count; up to 12 hours of points). It stops at "Battery empty" or when
+USB goes back in. Its next start-up says how it went in the log:
+`battery: @run last battery run: 239 min (3h 59m) on battery, 4120 -> 3349 mV,
+ended by "Battery empty"`, then the curve a line an hour, `@run curve 0 min:
+4120 4098 ...` (mV, 5 minutes apart; the last point is the end). Before
+1.32.0 a wobble of the voltage near empty could pass for USB and start the
+count again, so only the last minutes were timed.
 
 It straddles the middle channel with its USB-C off the right end, and the gyro
 board lies over the bottom rails. The picture is
@@ -582,4 +591,6 @@ not run on hardware. These parts are best guesses until it does:
   T-Display with an 800 mAh LiPo: on USB it reads a steady 4.57 V (2285 mV
   at GPIO 34) and says "100%, on USB". Not yet checked: readings on battery
   alone against a multimeter, and the "BATTERY LOW" strip and "Battery empty"
-  sleep on a real low battery.
+  sleep on a real low battery. A full charge ran the stress test (a
+  full-screen GIF changing every pixel each frame, 100 % brightness, Wi-Fi on)
+  for 3 h 59 min (`hardware/battery-runs.xlsx`).

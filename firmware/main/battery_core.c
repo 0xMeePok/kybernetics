@@ -3,17 +3,22 @@
 
 #include <stdlib.h>
 
-// A LiPo's voltage at rest against what it has left. Between the points, a straight line.
+// What the battery has left against its voltage while the board runs on it,
+// as the board reads it. Between the points, a straight line.
+// Measured on the hairclip's RNABAU 603040 (800 mAh), charged full: 4.14 V on
+// its own, 4.12 V running the T-Display, so the board's draw takes 20 mV off.
+// The top is that full, running 4.12 V; below it a LiPo's usual curve
+// (4.00 V 80 %, 3.85 V 60 %, 3.75 V 40 %, 3.65 V 20 %, 3.50 V 5 %, 3.40 V 0 %
+// at rest), each 20 mV lower for the draw. hardware/battery-runs.xlsx works it out.
 static const struct {
     int mv;
     int percent;
 } TABLE[] = {
-    {4200, 100}, {4000, 80}, {3850, 60}, {3750, 40}, {3650, 20}, {3500, 5}, {3400, 0},
+    {4120, 100}, {3980, 80}, {3830, 60}, {3730, 40}, {3630, 20}, {3480, 5}, {3380, 0},
 };
 #define TABLE_LEN ((int)(sizeof(TABLE) / sizeof(TABLE[0])))
 
 #define SMOOTH 4 // each reading moves the smoothed voltage a quarter of the way to it
-#define FALLING_OFF_MV 4200 // on USB but below this and falling: it was unplugged
 
 int battery_percent_for(int mv)
 {
@@ -41,23 +46,6 @@ int battery_mv(const battery_t *b)
     return b->known ? (int)((b->smooth_x16 + 8) / 16) : 0;
 }
 
-static void trend_restart(battery_t *b, int mv)
-{
-    b->trend[0] = mv;
-    b->trend_count = 1;
-}
-
-static void trend_add(battery_t *b, int mv)
-{
-    if (b->trend_count == BATTERY_TREND) {
-        for (int i = 1; i < BATTERY_TREND; i++) {
-            b->trend[i - 1] = b->trend[i];
-        }
-        b->trend_count--;
-    }
-    b->trend[b->trend_count++] = mv;
-}
-
 battery_event_t battery_reading(battery_t *b, int mv, uint32_t now_ms)
 {
     if (mv < BATTERY_MIN_MV || mv > BATTERY_MAX_MV) {
@@ -66,31 +54,17 @@ battery_event_t battery_reading(battery_t *b, int mv, uint32_t now_ms)
     int old_percent = b->percent;
     bool old_charging = b->charging, was_known = b->known;
 
+    // On USB: on above BATTERY_USB_MV, off below BATTERY_USB_OFF_MV.
+    b->charging = b->known && b->charging ? mv >= BATTERY_USB_OFF_MV : mv >= BATTERY_USB_MV;
     if (!b->known) {
         b->known = true;
         b->smooth_x16 = mv * 16;
-        b->charging = mv >= BATTERY_USB_MV;
         b->percent = battery_percent_for(mv);
-        trend_restart(b, mv);
     } else {
-        int step = mv - battery_mv(b);
-        if (abs(step) >= BATTERY_STEP_MV) {
-            // USB in (the charge current lifts it) or out (it drops back): start from here.
-            // Still above what a LiPo rests at, it's still on USB (it reads highest just after start-up).
-            b->charging = step > 0 || mv >= BATTERY_USB_MV;
-            b->smooth_x16 = mv * 16;
-            trend_restart(b, mv);
+        if (abs(mv - battery_mv(b)) >= BATTERY_SNAP_MV) {
+            b->smooth_x16 = mv * 16; // USB in or out: start from here
         } else {
             b->smooth_x16 += (mv * 16 - b->smooth_x16) / SMOOTH;
-            int now = battery_mv(b);
-            trend_add(b, now);
-            int rise = now - b->trend[0];
-            bool full = b->trend_count == BATTERY_TREND;
-            if (now >= BATTERY_USB_MV || (full && rise >= BATTERY_RISE_MV)) {
-                b->charging = true;
-            } else if (b->charging && full && now < FALLING_OFF_MV && rise < 0) {
-                b->charging = false;
-            }
         }
         // Moves of one percent either way are noise: only two or more show,
         // or reaching the ends.

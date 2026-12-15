@@ -41,6 +41,14 @@ void battery_init(battery_t *b)
     *b = (battery_t){0};
 }
 
+battery_strip_t battery_strip(const battery_t *b)
+{
+    if (!b->known) {
+        return BATTERY_STRIP_NONE;
+    }
+    return b->low ? BATTERY_STRIP_LOW : b->charging ? BATTERY_STRIP_CHARGING : BATTERY_STRIP_NONE;
+}
+
 int battery_mv(const battery_t *b)
 {
     return b->known ? (int)((b->smooth_x16 + 8) / 16) : 0;
